@@ -217,27 +217,40 @@ class MainActivity : AppCompatActivity() {
                     doOutput = true
                 }
 
-                val instruction = """
-                    Analyze this widget photo with extreme precision to clone it identically as a live Android Canvas widget.
+                                val instruction = """
+                    You are a precision Android Canvas widget cloner. Analyze this widget photo and recreate its EXACT background, typography, spacing, glow, overlap, and shapes.
                     Return ONLY a raw JSON object (no markdown, no code fences) with these exact keys:
-                    "stylePreset": "orb", "neon", "glass", or "minimal",
-                    "bgColor": exact primary background hex color,
+                    "bgType": "solid" (for pure black/white/flat color), "gradient" (for multi-color), "transparent", or "photo" (ONLY for complex artwork/photographs),
+                    "stylePreset": "minimal" (use this for clean solid/LED/LCD/StandBy clocks!), "orb", "neon", or "glass",
+                    "bgColor": exact primary background hex color (e.g. "#000000" or "#FFFFFF"),
                     "bgColor2": exact secondary gradient hex color (same as bgColor if solid),
                     "borderColor": exact border/glow hex color,
-                    "usePhotoBg": false (set true ONLY if the background is a complex illustration/photograph that cannot be recreated with a gradient),
                     "alpha": integer 150-255,
                     "radius": integer 0-80,
-                    "elements": JSON array of EVERY visible text/clock/date/battery/emoji element in the photo. Each element MUST have:
+                    "shapes": optional JSON array of geometric accents (e.g. glowing colon dots, dividers) with keys:
+                      "shape" ("circle", "rect", "line"), "x" (0.0-1.0), "y" (0.0-1.0), "w" (0.01-1.0), "h" (0.01-1.0),
+                      "color" (hex), "alpha" (0-255), "radius" (0-40), "glowRadius" (0-35), "glowColor" (hex),
+                    "elements": JSON array of EVERY visible text/clock/date/battery/AM-PM element. Each element MUST have:
                       "type": "time", "date", "battery", or "text",
-                      "text": for "time" use Java SimpleDateFormat like "hh:mm" or "HH:mm"; for "date" use e.g. "EEE, MMM d"; for "battery" use "⚡%d%%"; for "text" use the exact text/emoji from the photo,
-                      "x": exact horizontal position from 0.05 (left) to 0.95 (right),
-                      "y": exact vertical baseline from 0.12 (top) to 0.92 (bottom),
-                      "size": exact text height ratio from 0.05 (tiny) to 0.48 (huge),
-                      "color": exact hex color of that text,
+                      "text": SimpleDateFormat like "hh:mm", "HH:mm", "hh", "mm", "a" (AM/PM), "EEE, MMM d", "⚡%d%%", or exact text,
+                      "x": exact horizontal position (0.02 to 0.98),
+                      "y": exact vertical baseline (0.08 to 0.95),
+                      "size": exact text height ratio (0.05 to 0.90 — use 0.70-0.88 for giant edge-to-edge clocks!),
+                      "color": exact hex color,
+                      "alpha": 0-255 (use 200-235 for translucent overlapping digits),
                       "align": "left", "center", or "right",
-                      "fontName": the closest real Google Font name (e.g. "Caveat", "Pacifico", "Orbitron", "Bebas Neue", "Playfair Display", "Montserrat", "Press Start 2P", "Dancing Script"),
-                      "bold": true or false.
+                      "fontName": best matching Google Font (e.g. "DotGothic16" or "Silkscreen" for dot-matrix LED, "Orbitron" or "Chakra Petch" for 7-segment LCD, "Fredoka" or "Rubik" for chunky rounded StandBy clocks, "Caveat" or "Pacifico" for handwriting, "Playfair Display" for luxury serif),
+                      "fontWeight": integer 400 to 900 (use 800-900 for thick chunky fonts),
+                      "bold": true or false,
+                      "letterSpacing": float (-0.15 to 0.40; use negative like -0.08 for overlapping chunky numbers),
+                      "rotation": float (-45 to 45 degrees),
+                      "glowRadius": float (0 to 35; use 15-28 for glowing LED/neon digits),
+                      "glowColor": hex color,
+                      "strokeWidth": float (0 to 12),
+                      "strokeColor": hex color,
+                      "blendMode": "normal", "screen", or "add" (use "screen" for glowing overlapping digits).
                 """.trimIndent()
+
 
                 val parts = JSONArray()
                     .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", base64Image)))
@@ -303,26 +316,18 @@ class MainActivity : AppCompatActivity() {
                     doOutput = true
                 }
 
-                val systemInstruction = """
-                    You are an elite Android widget designer. Create 3 distinctly different, stunning Canvas widget designs.
+                                val systemInstruction = """
+                    You are an elite Android Canvas widget designer. Create 3 distinctly different, stunning widget designs for the user's request.
                     Return ONLY a raw JSON ARRAY of 3 objects (no markdown, no code fences).
-                    Each object must have:
-                    "stylePreset": "orb", "neon", "glass", or "minimal",
-                    "bgColor": start hex color,
-                    "bgColor2": end hex color,
-                    "borderColor": accent/glow hex color,
-                    "usePhotoBg": false,
-                    "alpha": integer 190-255,
-                    "radius": integer 24-64,
-                    "elements": array of positioned elements (time, date, battery, text) with keys:
-                      "type" ("time", "date", "battery", "text"),
-                      "text" (format like "hh:mm", "EEE, MMM d", "⚡%d%%", or short text/emoji),
-                      "x" (0.08 to 0.92), "y" (0.15 to 0.90), "size" (0.06 to 0.42),
-                      "color" (hex), "align" ("left", "center", "right"),
-                      "fontName" (real Google Font like "Caveat", "Orbitron", "Playfair Display", "Bebas Neue", "Montserrat", "Pacifico"),
-                      "bold" (true/false).
+                    Each object uses the Universal Canvas format:
+                    "bgType" ("solid", "gradient", "transparent"),
+                    "stylePreset" ("minimal", "orb", "neon", "glass"),
+                    "bgColor", "bgColor2", "borderColor", "alpha" (180-255), "radius" (0-70),
+                    "shapes": optional array of {"shape":"circle"|"rect"|"line","x","y","w","h","color","alpha","radius","glowRadius","glowColor"},
+                    "elements": array of {"type":"time"|"date"|"battery"|"text","text","x","y","size" (0.06-0.88),"color","alpha" (180-255),"align","fontName" (any real Google Font like "DotGothic16","Silkscreen","Orbitron","Fredoka","Rubik","Caveat","Playfair Display","Bebas Neue"),"fontWeight" (400-900),"bold","letterSpacing" (-0.12 to 0.3),"rotation","glowRadius" (0-30),"glowColor","strokeWidth","strokeColor","blendMode" ("normal"|"screen")}.
                     User request: $userPrompt
                 """.trimIndent()
+
 
                 val payload = JSONObject().put(
                     "contents",
