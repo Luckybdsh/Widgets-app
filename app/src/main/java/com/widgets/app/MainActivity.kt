@@ -435,7 +435,7 @@ class MainActivity : AppCompatActivity() {
             }
             activeConfig = activeConfig.copy(
                 stylePreset = style,
-                alpha = seekAlpha.progress.coerceAtLeast(40),
+                alpha = seekAlpha.progress,
                 radius = seekRadius.progress
             )
             updateActivePreview()
