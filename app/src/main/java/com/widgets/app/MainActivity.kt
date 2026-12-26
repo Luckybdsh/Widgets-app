@@ -4,10 +4,16 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Base64
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -18,6 +24,7 @@ import java.io.ByteArrayOutputStream
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
@@ -30,6 +37,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvGalleryLabel: TextView
     private lateinit var galleryContainer: LinearLayout
     private lateinit var btnSave: Button
+
+    private lateinit var libraryContainer: LinearLayout
+    private lateinit var tvLibraryLabel: TextView
 
     private var activeConfig: WidgetConfig = WidgetConfig()
 
@@ -51,17 +61,178 @@ class MainActivity : AppCompatActivity() {
         btnSave = findViewById(R.id.btnSave)
 
         activeConfig = WidgetPrefs.load(this)
+        addPlusButtonOnPreview()
+        setupWidgetLibrarySection()
+
         updateActivePreview()
+        refreshLibraryUI()
 
         btnEditPencil.setOnClickListener { openEditorSheet() }
         btnGenerate.setOnClickListener { generate3DesignsWithAI() }
         btnClonePhoto.setOnClickListener { pickImageLauncher.launch("image/*") }
 
         btnSave.setOnClickListener {
+            val savedCopy = activeConfig.copy(id = UUID.randomUUID().toString())
+            activeConfig = savedCopy
             WidgetPrefs.save(this, activeConfig)
-            refreshHomeScreenWidgets()
-            Toast.makeText(this, "Applied! Check your Home Screen.", Toast.LENGTH_SHORT).show()
+            WidgetPrefs.addToLibrary(this, activeConfig)
+            refreshLibraryUI()
+            Toast.makeText(this, "Saved to Widget Library! Tap + to place on Home Screen.", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun makeCircleButton(symbol: String, bgHex: String, sizeDp: Int = 44): TextView {
+        return TextView(this).apply {
+            text = symbol
+            setTextColor(Color.WHITE)
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor(bgHex))
+                setStroke(dp(2), Color.WHITE)
+            }
+            elevation = dp(6).toFloat()
+            layoutParams = FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+        }
+    }
+
+    private fun addPlusButtonOnPreview() {
+        val parent = activeWidgetPreview.parent as? ViewGroup ?: return
+        val index = parent.indexOfChild(activeWidgetPreview)
+        val originalParams = activeWidgetPreview.layoutParams
+        parent.removeViewAt(index)
+
+        val wrapper = FrameLayout(this).apply {
+            layoutParams = originalParams
+        }
+        activeWidgetPreview.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
+        wrapper.addView(activeWidgetPreview)
+
+        val btnPlus = makeCircleButton("+", "#2563EB", 46).apply {
+            val lp = FrameLayout.LayoutParams(dp(46), dp(46), Gravity.BOTTOM or Gravity.END)
+            lp.setMargins(0, 0, dp(12), dp(12))
+            layoutParams = lp
+            setOnClickListener {
+                WidgetPrefs.addToLibrary(this@MainActivity, activeConfig)
+                refreshLibraryUI()
+                pinWidgetToHomeScreen(activeConfig)
+            }
+        }
+        wrapper.addView(btnPlus)
+        parent.addView(wrapper, index)
+    }
+
+    private fun setupWidgetLibrarySection() {
+        val parent = galleryContainer.parent as? LinearLayout ?: return
+        val insertIndex = parent.indexOfChild(galleryContainer) + 1
+
+        tvLibraryLabel = TextView(this).apply {
+            text = "📚 My Widget Library (Tap + to place multiple)"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(20), 0, dp(8))
+        }
+
+        libraryContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        parent.addView(tvLibraryLabel, insertIndex)
+        parent.addView(libraryContainer, insertIndex + 1)
+    }
+
+    private fun refreshLibraryUI() {
+        if (!::libraryContainer.isInitialized) return
+        libraryContainer.removeAllViews()
+        val library = WidgetPrefs.loadLibrary(this)
+
+        if (library.isEmpty()) {
+            val emptyTv = TextView(this).apply {
+                text = "No saved widgets yet. Tap Save or + on any widget to add it here."
+                setTextColor(Color.LTGRAY)
+                textSize = 13f
+                setPadding(0, dp(4), 0, dp(16))
+            }
+            libraryContainer.addView(emptyTv)
+            return
+        }
+
+        for (item in library) {
+            val card = FrameLayout(this).apply {
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                lp.setMargins(0, 0, 0, dp(14))
+                layoutParams = lp
+            }
+
+            val img = ImageView(this).apply {
+                setImageBitmap(WidgetRenderer.createFullPreviewBitmap(this@MainActivity, item))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                adjustViewBounds = true
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+                setOnClickListener {
+                    activeConfig = item
+                    updateActivePreview()
+                    Toast.makeText(this@MainActivity, "Loaded into preview! Tap ✏️ to edit.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            card.addView(img)
+
+            val btnPin = makeCircleButton("+", "#16A34A", 40).apply {
+                val lp = FrameLayout.LayoutParams(dp(40), dp(40), Gravity.BOTTOM or Gravity.END)
+                lp.setMargins(0, 0, dp(10), dp(10))
+                layoutParams = lp
+                setOnClickListener { pinWidgetToHomeScreen(item) }
+            }
+            card.addView(btnPin)
+
+            val btnDelete = makeCircleButton("✕", "#DC2626", 34).apply {
+                textSize = 14f
+                val lp = FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP or Gravity.END)
+                lp.setMargins(0, dp(10), dp(10), 0)
+                layoutParams = lp
+                setOnClickListener {
+                    WidgetPrefs.removeFromLibrary(this@MainActivity, item.id)
+                    refreshLibraryUI()
+                }
+            }
+            card.addView(btnDelete)
+
+            libraryContainer.addView(card)
+        }
+    }
+
+    private fun pinWidgetToHomeScreen(config: WidgetConfig) {
+        WidgetPrefs.save(this, config)
+        WidgetPrefs.savePendingPin(this, config)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = AppWidgetManager.getInstance(this)
+            val provider = ComponentName(this, CustomWidgetProvider::class.java)
+            if (manager.isRequestPinAppWidgetSupported) {
+                manager.requestPinAppWidget(provider, null, null)
+                Toast.makeText(this, "Tap 'Add' to place this widget on your Home Screen!", Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
+        Toast.makeText(this, "Long-press your Home Screen -> Widgets -> add this app's widget.", Toast.LENGTH_LONG).show()
     }
 
     private fun updateActivePreview() {
@@ -136,7 +307,8 @@ class MainActivity : AppCompatActivity() {
 
         btnDone.setOnClickListener {
             WidgetPrefs.save(this, activeConfig)
-            refreshHomeScreenWidgets()
+            WidgetPrefs.addToLibrary(this, activeConfig)
+            refreshLibraryUI()
             dialog.dismiss()
         }
 
@@ -156,23 +328,14 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     activeConfig = option
                     updateActivePreview()
-                    Toast.makeText(this@MainActivity, "Selected! Tap ✏️ to tweak or Apply.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Selected! Tap + to place or ✏️ to edit.", Toast.LENGTH_SHORT).show()
                 }
             }
             galleryContainer.addView(img)
         }
     }
 
-    private fun refreshHomeScreenWidgets() {
-        val manager = AppWidgetManager.getInstance(this)
-        val ids = manager.getAppWidgetIds(ComponentName(this, CustomWidgetProvider::class.java))
-        for (id in ids) {
-            CustomWidgetProvider.updateAppWidget(this, manager, id)
-        }
-        CustomWidgetProvider.scheduleNextMinuteTick(this)
-    }
-
-    private fun uriToBase64AndSaveBg(uri: Uri): String {
+    private fun uriToBase64AndSaveBg(uri: Uri): Pair<String, String> {
         val input = contentResolver.openInputStream(uri) ?: throw Exception("Cannot read image")
         val original = BitmapFactory.decodeStream(input)
         input.close()
@@ -189,8 +352,10 @@ class MainActivity : AppCompatActivity() {
         val out = ByteArrayOutputStream()
         resized.compress(Bitmap.CompressFormat.JPEG, 88, out)
         val bytes = out.toByteArray()
+        val uniqueFile = WidgetPrefs.createUniquePhotoBgFile(this)
+        uniqueFile.writeBytes(bytes)
         WidgetPrefs.getPhotoBgFile(this).writeBytes(bytes)
-        return Base64.encodeToString(bytes, Base64.NO_WRAP)
+        return Pair(Base64.encodeToString(bytes, Base64.NO_WRAP), uniqueFile.absolutePath)
     }
 
     private fun cloneWidgetFromPhoto(uri: Uri) {
@@ -205,7 +370,7 @@ class MainActivity : AppCompatActivity() {
 
         thread {
             try {
-                val base64Image = uriToBase64AndSaveBg(uri)
+                val (base64Image, savedPhotoPath) = uriToBase64AndSaveBg(uri)
                 val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
@@ -296,17 +461,21 @@ class MainActivity : AppCompatActivity() {
                     .getJSONObject(0).getString("text")
                     .replace("```json", "").replace("```", "").trim()
 
-                val cloned = WidgetPrefs.fromJson(JSONObject(rawText))
+                val cloned = WidgetPrefs.fromJson(JSONObject(rawText)).copy(
+                    id = UUID.randomUUID().toString(),
+                    photoPath = savedPhotoPath
+                )
                 FontDownloader.prefetchFonts(this, cloned)
 
                 runOnUiThread {
                     activeConfig = cloned
                     updateActivePreview()
                     WidgetPrefs.save(this, activeConfig)
-                    refreshHomeScreenWidgets()
+                    WidgetPrefs.addToLibrary(this, activeConfig)
+                    refreshLibraryUI()
                     btnClonePhoto.isEnabled = true
                     btnClonePhoto.text = "📷 Clone Widget from Photo"
-                    Toast.makeText(this, "Exact clone applied to Home Screen!", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Cloned & saved to Library! Tap + to place on Home Screen.", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -336,7 +505,7 @@ class MainActivity : AppCompatActivity() {
 
         thread {
             try {
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")
