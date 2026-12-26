@@ -62,10 +62,6 @@ class MainActivity : AppCompatActivity() {
             refreshHomeScreenWidgets()
             Toast.makeText(this, "Applied! Check your Home Screen.", Toast.LENGTH_SHORT).show()
         }
-
-        if (intent?.getBooleanExtra("open_editor", false) == true) {
-            openEditorSheet()
-        }
     }
 
     private fun updateActivePreview() {
@@ -210,14 +206,14 @@ class MainActivity : AppCompatActivity() {
         thread {
             try {
                 val base64Image = uriToBase64AndSaveBg(uri)
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey")
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")
                     doOutput = true
                 }
 
-                                val instruction = """
+                val instruction = """
                     You are a precision Android Canvas widget cloner. Analyze this widget photo and recreate its EXACT background, typography, spacing, glow, overlap, and shapes.
                     Return ONLY a raw JSON object (no markdown, no code fences) with these exact keys:
                     "bgType": "solid" (for pure black/white/flat color), "gradient" (for multi-color), "transparent", or "photo" (ONLY for complex artwork/photographs),
@@ -234,12 +230,19 @@ class MainActivity : AppCompatActivity() {
                       "type": "time", "date", "battery", or "text",
                       "text": SimpleDateFormat like "hh:mm", "HH:mm", "hh", "mm", "a" (AM/PM), "EEE, MMM d", "⚡%d%%", or exact text,
                       "x": exact horizontal position (0.02 to 0.98),
-                      "y": exact vertical baseline (0.08 to 0.95),
+                      "y": exact VERTICAL CENTER of the text (0.50 = exact middle of widget),
                       "size": exact text height ratio (0.05 to 0.90 — use 0.70-0.88 for giant edge-to-edge clocks!),
                       "color": exact hex color,
                       "alpha": 0-255 (use 200-235 for translucent overlapping digits),
                       "align": "left", "center", or "right",
-                      "fontName": best matching Google Font (e.g. "DotGothic16" or "Silkscreen" for dot-matrix LED, "Orbitron" or "Chakra Petch" for 7-segment LCD, "Fredoka" or "Rubik" for chunky rounded StandBy clocks, "Caveat" or "Pacifico" for handwriting, "Playfair Display" for luxury serif),
+                      "fontName": ONLY use verified Google Fonts from this list:
+                        Dot-matrix / LED: "DotGothic16", "Silkscreen", "VT323", "Press Start 2P"
+                        7-segment / Digital: "Orbitron", "Chakra Petch", "Share Tech Mono", "Audiowide"
+                        Chunky / Rounded / StandBy: "Fredoka", "Rubik", "Baloo 2", "Outfit"
+                        Bold / Condensed: "Bebas Neue", "Anton", "Oswald", "Archivo Black"
+                        Handwriting: "Caveat", "Pacifico", "Dancing Script", "Satisfy"
+                        Luxury Serif: "Playfair Display", "Cinzel", "Bodoni Moda"
+                        Clean Modern: "Montserrat", "Inter", "Poppins", "Space Grotesk",
                       "fontWeight": integer 400 to 900 (use 800-900 for thick chunky fonts),
                       "bold": true or false,
                       "letterSpacing": float (-0.15 to 0.40; use negative like -0.08 for overlapping chunky numbers),
@@ -251,12 +254,19 @@ class MainActivity : AppCompatActivity() {
                       "blendMode": "normal", "screen", or "add" (use "screen" for glowing overlapping digits).
                 """.trimIndent()
 
-
                 val parts = JSONArray()
                     .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", base64Image)))
                     .put(JSONObject().put("text", instruction))
 
-                val payload = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+                val payload = JSONObject()
+                    .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+                    .put(
+                        "generationConfig",
+                        JSONObject()
+                            .put("temperature", 0.1)
+                            .put("responseMimeType", "application/json")
+                    )
+
                 OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
 
                 val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
@@ -309,14 +319,14 @@ class MainActivity : AppCompatActivity() {
 
         thread {
             try {
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey")
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")
                     doOutput = true
                 }
 
-                                val systemInstruction = """
+                val systemInstruction = """
                     You are an elite Android Canvas widget designer. Create 3 distinctly different, stunning widget designs for the user's request.
                     Return ONLY a raw JSON ARRAY of 3 objects (no markdown, no code fences).
                     Each object uses the Universal Canvas format:
@@ -324,15 +334,14 @@ class MainActivity : AppCompatActivity() {
                     "stylePreset" ("minimal", "orb", "neon", "glass"),
                     "bgColor", "bgColor2", "borderColor", "alpha" (180-255), "radius" (0-70),
                     "shapes": optional array of {"shape":"circle"|"rect"|"line","x","y","w","h","color","alpha","radius","glowRadius","glowColor"},
-                    "elements": array of {"type":"time"|"date"|"battery"|"text","text","x","y","size" (0.06-0.88),"color","alpha" (180-255),"align","fontName" (any real Google Font like "DotGothic16","Silkscreen","Orbitron","Fredoka","Rubik","Caveat","Playfair Display","Bebas Neue"),"fontWeight" (400-900),"bold","letterSpacing" (-0.12 to 0.3),"rotation","glowRadius" (0-30),"glowColor","strokeWidth","strokeColor","blendMode" ("normal"|"screen")}.
+                    "elements": array of {"type":"time"|"date"|"battery"|"text","text","x","y" (vertical center 0.5=middle),"size" (0.06-0.88),"color","alpha" (180-255),"align","fontName" (real Google Font like "DotGothic16","Silkscreen","Orbitron","Fredoka","Rubik","Caveat","Playfair Display","Bebas Neue"),"fontWeight" (400-900),"bold","letterSpacing" (-0.12 to 0.3),"rotation","glowRadius" (0-30),"glowColor","strokeWidth","strokeColor","blendMode" ("normal"|"screen")}.
                     User request: $userPrompt
                 """.trimIndent()
 
+                val payload = JSONObject()
+                    .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))))
+                    .put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
 
-                val payload = JSONObject().put(
-                    "contents",
-                    JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction))))
-                )
                 OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
 
                 val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
