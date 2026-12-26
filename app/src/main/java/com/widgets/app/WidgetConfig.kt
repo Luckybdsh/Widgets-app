@@ -83,7 +83,7 @@ object WidgetPrefs {
             aspectRatio = obj.optString("aspectRatio", "wide"),
             quickAction = obj.optString("quickAction", ""),
             stylePreset = obj.optString("stylePreset", "minimal"),
-            alpha = obj.optInt("alpha", 255).coerceIn(40, 255),
+            alpha = obj.optInt("alpha", 255).coerceIn(0, 255),
             radius = obj.optInt("radius", 40).coerceIn(0, 120)
         )
     }
@@ -252,6 +252,7 @@ object HtmlWidgetRenderer {
             else -> 440
         }
 
+        val bgAlphaCss = String.format(Locale.US, "%.2f", config.alpha.coerceIn(0, 255) / 255f)
         val liveBody = injectLiveValues(context, config.html)
         val fullDoc = """
             <!DOCTYPE html>
@@ -272,7 +273,52 @@ object HtmlWidgetRenderer {
                 }
               </style>
             </head>
-            <body>$liveBody</body>
+            <body>
+              $liveBody
+              <script>
+                (function() {
+                  var a = $bgAlphaCss;
+                  if (a >= 0.99) return;
+                  function applyBgAlpha(el) {
+                    if (!el) return false;
+                    var cs = window.getComputedStyle(el);
+                    var bgImg = cs.backgroundImage;
+                    var bgCol = cs.backgroundColor;
+                    if (bgImg && bgImg !== 'none') {
+                      var layer = document.createElement('div');
+                      layer.style.position = 'absolute';
+                      layer.style.top = '0';
+                      layer.style.left = '0';
+                      layer.style.right = '0';
+                      layer.style.bottom = '0';
+                      layer.style.backgroundImage = bgImg;
+                      layer.style.backgroundSize = cs.backgroundSize;
+                      layer.style.backgroundPosition = cs.backgroundPosition;
+                      layer.style.opacity = String(a);
+                      layer.style.zIndex = '-1';
+                      layer.style.pointerEvents = 'none';
+                      if (cs.position === 'static') el.style.position = 'relative';
+                      el.style.zIndex = '0';
+                      el.style.backgroundImage = 'none';
+                      el.style.backgroundColor = 'transparent';
+                      el.insertBefore(layer, el.firstChild);
+                      return true;
+                    }
+                    if (bgCol && bgCol !== 'transparent' && bgCol !== 'rgba(0, 0, 0, 0)') {
+                      var m = bgCol.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+                      if (m) {
+                        el.style.backgroundColor = 'rgba(' + m[1] + ',' + m[2] + ',' + m[3] + ',' + a + ')';
+                        return true;
+                      }
+                    }
+                    return false;
+                  }
+                  var first = document.body.firstElementChild;
+                  if (first && first.tagName === 'STYLE') first = first.nextElementSibling;
+                  if (!applyBgAlpha(first)) applyBgAlpha(document.body);
+                })();
+              </script>
+            </body>
             </html>
         """.trimIndent()
 
@@ -341,9 +387,7 @@ object HtmlWidgetRenderer {
         canvas.save()
         canvas.clipPath(clipPath)
 
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            alpha = config.alpha.coerceIn(40, 255)
-        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(src, 0f, 0f, paint)
         canvas.restore()
 
