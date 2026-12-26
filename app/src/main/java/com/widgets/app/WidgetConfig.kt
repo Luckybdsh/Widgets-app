@@ -5,67 +5,172 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.*
 import android.os.BatteryManager
+import androidx.core.content.res.ResourcesCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.*
 
+data class WidgetElement(
+    val type: String = "text",          // "time", "date", "battery", "text"
+    val text: String = "",              // Static text/emoji OR time format (e.g. "hh:mm")
+    val x: Float = 0.5f,                // 0.0 (left) to 1.0 (right)
+    val y: Float = 0.5f,                // 0.0 (top) to 1.0 (bottom)
+    val size: Float = 0.18f,            // Relative to widget height (0.04 to 0.55)
+    val color: String = "#FFFFFF",
+    val align: String = "center",       // "left", "center", "right"
+    val fontName: String = "Montserrat",// Any Google Font name
+    val bold: Boolean = false
+)
+
 data class WidgetConfig(
-    val widgetType: String = "clock",    // "clock" or "text"
-    val fontStyle: String = "modern",    // "modern", "handwriting", "digital", "serif"
-    val stylePreset: String = "orb",     // "orb", "neon", "glass", "minimal"
-    val emoji: String = "✨",
-    val title: String = "Daily Focus",
-    val body: String = "Stay consistent.",
+    val stylePreset: String = "orb",    // "orb", "neon", "glass", "minimal"
     val bgColor: String = "#1A103C",
     val bgColor2: String = "#3B1D5E",
     val borderColor: String = "#C084FC",
-    val textColor: String = "#FFFFFF",
-    val showDate: Boolean = true,
-    val showBattery: Boolean = true,
+    val usePhotoBg: Boolean = false,
     val alpha: Int = 235,
-    val radius: Int = 44
+    val radius: Int = 44,
+    val fontStyle: String = "modern",   // Used when user overrides font in Editor
+    val elements: List<WidgetElement> = listOf(
+        WidgetElement("date", "EEE, MMM d", 0.5f, 0.24f, 0.08f, "#E2E8F0", "center", "Montserrat", true),
+        WidgetElement("time", "hh:mm", 0.5f, 0.62f, 0.32f, "#FFFFFF", "center", "Orbitron", true),
+        WidgetElement("battery", "⚡%d%%", 0.5f, 0.84f, 0.08f, "#CBD5E1", "center", "Montserrat", false)
+    )
 )
 
 object WidgetPrefs {
-    private const val PREF_NAME = "widgets_ai_prefs"
+    private const val PREF_NAME = "widgets_ai_canvas_prefs"
 
     fun save(context: Context, config: WidgetConfig) {
-        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().apply {
-            putString("widgetType", config.widgetType)
-            putString("fontStyle", config.fontStyle)
-            putString("stylePreset", config.stylePreset)
-            putString("emoji", config.emoji)
-            putString("title", config.title)
-            putString("body", config.body)
-            putString("bgColor", config.bgColor)
-            putString("bgColor2", config.bgColor2)
-            putString("borderColor", config.borderColor)
-            putString("textColor", config.textColor)
-            putBoolean("showDate", config.showDate)
-            putBoolean("showBattery", config.showBattery)
-            putInt("alpha", config.alpha)
-            putInt("radius", config.radius)
-            apply()
+        val json = JSONObject().apply {
+            put("stylePreset", config.stylePreset)
+            put("bgColor", config.bgColor)
+            put("bgColor2", config.bgColor2)
+            put("borderColor", config.borderColor)
+            put("usePhotoBg", config.usePhotoBg)
+            put("alpha", config.alpha)
+            put("radius", config.radius)
+            put("fontStyle", config.fontStyle)
+            val arr = JSONArray()
+            for (el in config.elements) {
+                arr.put(JSONObject().apply {
+                    put("type", el.type)
+                    put("text", el.text)
+                    put("x", el.x.toDouble())
+                    put("y", el.y.toDouble())
+                    put("size", el.size.toDouble())
+                    put("color", el.color)
+                    put("align", el.align)
+                    put("fontName", el.fontName)
+                    put("bold", el.bold)
+                })
+            }
+            put("elements", arr)
         }
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putString("config_json", json.toString()).apply()
     }
 
     fun load(context: Context): WidgetConfig {
-        val p = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString("config_json", null) ?: return WidgetConfig()
+        return try {
+            fromJson(JSONObject(raw))
+        } catch (e: Exception) {
+            WidgetConfig()
+        }
+    }
+
+    fun fromJson(obj: JSONObject): WidgetConfig {
+        val els = mutableListOf<WidgetElement>()
+        val arr = obj.optJSONArray("elements")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val e = arr.getJSONObject(i)
+                els.add(
+                    WidgetElement(
+                        type = e.optString("type", "text"),
+                        text = e.optString("text", ""),
+                        x = e.optDouble("x", 0.5).toFloat().coerceIn(0.05f, 0.95f),
+                        y = e.optDouble("y", 0.5).toFloat().coerceIn(0.08f, 0.95f),
+                        size = e.optDouble("size", 0.15).toFloat().coerceIn(0.04f, 0.55f),
+                        color = e.optString("color", "#FFFFFF"),
+                        align = e.optString("align", "center"),
+                        fontName = e.optString("fontName", "Montserrat"),
+                        bold = e.optBoolean("bold", false)
+                    )
+                )
+            }
+        }
         return WidgetConfig(
-            widgetType = p.getString("widgetType", "clock") ?: "clock",
-            fontStyle = p.getString("fontStyle", "modern") ?: "modern",
-            stylePreset = p.getString("stylePreset", "orb") ?: "orb",
-            emoji = p.getString("emoji", "✨") ?: "✨",
-            title = p.getString("title", "Daily Focus") ?: "Daily Focus",
-            body = p.getString("body", "Stay consistent.") ?: "",
-            bgColor = p.getString("bgColor", "#1A103C") ?: "#1A103C",
-            bgColor2 = p.getString("bgColor2", "#3B1D5E") ?: "#3B1D5E",
-            borderColor = p.getString("borderColor", "#C084FC") ?: "#C084FC",
-            textColor = p.getString("textColor", "#FFFFFF") ?: "#FFFFFF",
-            showDate = p.getBoolean("showDate", true),
-            showBattery = p.getBoolean("showBattery", true),
-            alpha = p.getInt("alpha", 235),
-            radius = p.getInt("radius", 44)
+            stylePreset = obj.optString("stylePreset", "orb"),
+            bgColor = obj.optString("bgColor", "#1A103C"),
+            bgColor2 = obj.optString("bgColor2", "#3B1D5E"),
+            borderColor = obj.optString("borderColor", "#C084FC"),
+            usePhotoBg = obj.optBoolean("usePhotoBg", false),
+            alpha = obj.optInt("alpha", 235).coerceIn(0, 255),
+            radius = obj.optInt("radius", 44).coerceIn(0, 80),
+            fontStyle = obj.optString("fontStyle", "custom"),
+            elements = if (els.isNotEmpty()) els else WidgetConfig().elements
         )
+    }
+
+    fun getPhotoBgFile(context: Context): File = File(context.filesDir, "cloned_bg.jpg")
+}
+
+object FontDownloader {
+    fun prefetchFonts(context: Context, config: WidgetConfig) {
+        for (el in config.elements) {
+            if (el.fontName.isNotBlank()) {
+                downloadFontIfNeeded(context, el.fontName)
+            }
+        }
+    }
+
+    fun downloadFontIfNeeded(context: Context, fontName: String): File? {
+        val safeName = fontName.replace(Regex("[^a-zA-Z0-9]"), "_").lowercase()
+        val dir = File(context.cacheDir, "fonts").apply { mkdirs() }
+        val file = File(dir, "$safeName.ttf")
+        if (file.exists() && file.length() > 1000) return file
+
+        return try {
+            val encoded = URLEncoder.encode(fontName.trim(), "UTF-8")
+            val cssUrl = URL("https://fonts.googleapis.com/css2?family=$encoded")
+            val conn = (cssUrl.openConnection() as HttpURLConnection).apply {
+                // Non-woff2 user-agent makes Google Fonts return a direct .ttf URL
+                setRequestProperty("User-Agent", "Java/17")
+                connectTimeout = 5000
+                readTimeout = 5000
+            }
+            val css = conn.inputStream.bufferedReader().readText()
+            val match = Regex("url\\((https://[^)]+\\.ttf)\\)").find(css) ?: return null
+            val ttfUrl = URL(match.groupValues[1])
+            ttfUrl.openStream().use { input ->
+                file.outputStream().use { output -> input.copyTo(output) }
+            }
+            file
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun loadTypeface(context: Context, fontName: String, fallbackStyle: String): Typeface {
+        val safeName = fontName.replace(Regex("[^a-zA-Z0-9]"), "_").lowercase()
+        val cached = File(File(context.cacheDir, "fonts"), "$safeName.ttf")
+        if (cached.exists() && cached.length() > 1000) {
+            try { return Typeface.createFromFile(cached) } catch (_: Exception) {}
+        }
+        return when (fallbackStyle) {
+            "handwriting" -> ResourcesCompat.getFont(context, R.font.handwriting) ?: Typeface.SANS_SERIF
+            "digital" -> ResourcesCompat.getFont(context, R.font.digital) ?: Typeface.MONOSPACE
+            "serif" -> ResourcesCompat.getFont(context, R.font.luxury) ?: Typeface.SERIF
+            else -> Typeface.SANS_SERIF
+        }
     }
 }
 
@@ -77,69 +182,75 @@ object WidgetRenderer {
         return if (level >= 0 && scale > 0) (level * 100) / scale else 100
     }
 
-    fun createBackgroundBitmap(config: WidgetConfig, width: Int = 600, height: Int = 320): Bitmap {
+    fun createFullPreviewBitmap(context: Context, config: WidgetConfig, width: Int = 800, height: Int = 440): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val pad = 6f
+        val pad = 8f
         val rect = RectF(pad, pad, width - pad, height - pad)
-        val r = config.radius.toFloat() * 1.4f
-
-        val c1 = safeColor(config.bgColor, "#1A103C", config.alpha)
-        val c2 = safeColor(config.bgColor2, "#3B1D5E", config.alpha)
-        val borderBase = safeColor(config.borderColor, "#C084FC", 255)
+        val r = config.radius.toFloat() * 1.8f
 
         val clipPath = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
         canvas.save()
         canvas.clipPath(clipPath)
 
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(), c1, c2, Shader.TileMode.CLAMP)
-        }
-        canvas.drawRoundRect(rect, r, r, bgPaint)
+        // 1. Background (Exact Cloned Photo OR Gradient + Effects)
+        val photoFile = WidgetPrefs.getPhotoBgFile(context)
+        if (config.usePhotoBg && photoFile.exists()) {
+            val photoBmp = BitmapFactory.decodeFile(photoFile.absolutePath)
+            if (photoBmp != null) {
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                    alpha = config.alpha
+                }
+                canvas.drawBitmap(photoBmp, null, rect, paint)
+            }
+        } else {
+            val c1 = safeColor(config.bgColor, "#1A103C", config.alpha)
+            val c2 = safeColor(config.bgColor2, "#3B1D5E", config.alpha)
+            val borderBase = safeColor(config.borderColor, "#C084FC", 255)
 
-        when (config.stylePreset) {
-            "orb" -> {
-                val orb1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = RadialGradient(
-                        width * 0.85f, height * 0.2f, width * 0.45f,
-                        Color.argb(120, Color.red(borderBase), Color.green(borderBase), Color.blue(borderBase)),
-                        Color.TRANSPARENT, Shader.TileMode.CLAMP
-                    )
-                }
-                val orb2 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = RadialGradient(
-                        width * 0.15f, height * 0.9f, width * 0.4f,
-                        Color.argb(80, 255, 255, 255),
-                        Color.TRANSPARENT, Shader.TileMode.CLAMP
-                    )
-                }
-                canvas.drawRect(rect, orb1)
-                canvas.drawRect(rect, orb2)
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(), c1, c2, Shader.TileMode.CLAMP)
             }
-            "glass" -> {
-                val sheen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = LinearGradient(
-                        0f, 0f, 0f, height * 0.6f,
-                        Color.argb(70, 255, 255, 255),
-                        Color.TRANSPARENT, Shader.TileMode.CLAMP
-                    )
+            canvas.drawRoundRect(rect, r, r, bgPaint)
+
+            when (config.stylePreset) {
+                "orb" -> {
+                    val orb1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = RadialGradient(
+                            width * 0.85f, height * 0.2f, width * 0.45f,
+                            Color.argb(120, Color.red(borderBase), Color.green(borderBase), Color.blue(borderBase)),
+                            Color.TRANSPARENT, Shader.TileMode.CLAMP
+                        )
+                    }
+                    canvas.drawRect(rect, orb1)
                 }
-                canvas.drawRect(rect, sheen)
-            }
-            "neon" -> {
-                val innerGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 18f
-                    color = Color.argb(75, Color.red(borderBase), Color.green(borderBase), Color.blue(borderBase))
+                "glass" -> {
+                    val sheen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(
+                            0f, 0f, 0f, height * 0.6f,
+                            Color.argb(70, 255, 255, 255),
+                            Color.TRANSPARENT, Shader.TileMode.CLAMP
+                        )
+                    }
+                    canvas.drawRect(rect, sheen)
                 }
-                canvas.drawRoundRect(rect, r, r, innerGlow)
+                "neon" -> {
+                    val innerGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = 22f
+                        color = Color.argb(75, Color.red(borderBase), Color.green(borderBase), Color.blue(borderBase))
+                    }
+                    canvas.drawRoundRect(rect, r, r, innerGlow)
+                }
             }
         }
         canvas.restore()
 
+        // 2. Border
+        val borderBase = safeColor(config.borderColor, "#C084FC", 255)
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = if (config.stylePreset == "neon") 5f else 2.5f
+            strokeWidth = if (config.stylePreset == "neon") 6f else 3f
             color = when (config.stylePreset) {
                 "neon" -> borderBase
                 "glass" -> Color.argb(140, 255, 255, 255)
@@ -151,67 +262,43 @@ object WidgetRenderer {
             canvas.drawRoundRect(rect, r, r, borderPaint)
         }
 
-        return bitmap
-    }
+        // 3. Draw Every Element at Exact (X, Y) Coordinates with Exact Font & Size
+        val now = Date()
+        val battery = getBatteryPercent(context)
 
-    // Renders a complete visual "photo" preview of the widget for the AI gallery
-    fun createFullPreviewBitmap(context: Context, config: WidgetConfig): Bitmap {
-        val width = 600
-        val height = 320
-        val bitmap = createBackgroundBitmap(config, width, height)
-        val canvas = Canvas(bitmap)
-        val txtColor = safeColor(config.textColor, "#FFFFFF", 255)
-
-        val typeface = when (config.fontStyle) {
-            "handwriting" -> Typeface.create("cursive", Typeface.NORMAL)
-            "digital" -> Typeface.MONOSPACE
-            "serif" -> Typeface.SERIF
-            else -> Typeface.SANS_SERIF
-        }
-
-        // Top meta line (Emoji + Date + Battery)
-        val metaParts = mutableListOf<String>()
-        if (config.emoji.isNotBlank()) metaParts.add(config.emoji)
-        if (config.showDate) {
-            metaParts.add(SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date()).uppercase())
-        }
-        if (config.showBattery) metaParts.add("⚡${getBatteryPercent(context)}%")
-
-        if (metaParts.isNotEmpty()) {
-            val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(210, Color.red(txtColor), Color.green(txtColor), Color.blue(txtColor))
-                textSize = 26f
-                textAlign = Paint.Align.CENTER
-                isFakeBoldText = true
+        for (el in config.elements) {
+            val content = when (el.type) {
+                "time" -> {
+                    val fmt = el.text.ifBlank { "hh:mm" }
+                    try { SimpleDateFormat(fmt, Locale.getDefault()).format(now) }
+                    catch (e: Exception) { SimpleDateFormat("hh:mm", Locale.getDefault()).format(now) }
+                }
+                "date" -> {
+                    val fmt = el.text.ifBlank { "EEE, MMM d" }
+                    try { SimpleDateFormat(fmt, Locale.getDefault()).format(now) }
+                    catch (e: Exception) { SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now) }
+                }
+                "battery" -> {
+                    if (el.text.contains("%d")) String.format(el.text, battery)
+                    else "⚡$battery%"
+                }
+                else -> el.text
             }
-            canvas.drawText(metaParts.joinToString("  •  "), width / 2f, 82f, metaPaint)
-        }
 
-        // Main Text (Live Time or Title)
-        val mainText = if (config.widgetType == "clock") {
-            SimpleDateFormat("hh:mm", Locale.getDefault()).format(Date())
-        } else {
-            config.title.ifBlank { "Widgets AI" }
-        }
+            if (content.isBlank()) continue
 
-        val mainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = txtColor
-            this.typeface = typeface
-            textSize = if (config.widgetType == "clock") 110f else 54f
-            textAlign = Paint.Align.CENTER
-            isFakeBoldText = config.fontStyle != "handwriting"
-        }
-        canvas.drawText(mainText, width / 2f, 195f, mainPaint)
-
-        // Subtitle / Body
-        if (config.body.isNotBlank()) {
-            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(220, Color.red(txtColor), Color.green(txtColor), Color.blue(txtColor))
-                this.typeface = typeface
-                textSize = if (config.fontStyle == "handwriting") 38f else 30f
-                textAlign = Paint.Align.CENTER
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = safeColor(el.color, "#FFFFFF", 255)
+                textSize = height * el.size
+                typeface = FontDownloader.loadTypeface(context, el.fontName, config.fontStyle)
+                isFakeBoldText = el.bold
+                textAlign = when (el.align) {
+                    "left" -> Paint.Align.LEFT
+                    "right" -> Paint.Align.RIGHT
+                    else -> Paint.Align.CENTER
+                }
             }
-            canvas.drawText(config.body, width / 2f, 255f, bodyPaint)
+            canvas.drawText(content, width * el.x, height * el.y, paint)
         }
 
         return bitmap
