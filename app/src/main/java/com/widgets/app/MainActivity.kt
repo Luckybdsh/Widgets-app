@@ -371,24 +371,22 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val instruction = """
-                    You are an elite UI/SVG engineer. Recreate this widget photo PIXEL-ACCURATELY using self-contained HTML + CSS + inline SVG.
+                    You are an elite UI/SVG engineer. Recreate this widget photo accurately using self-contained HTML + CSS + inline SVG.
                     Return ONLY raw JSON (no markdown) with these exact keys:
-                    "aspectRatio": "square" (600x600) if 1:1, "tall" (500x700) if portrait, or "wide" (800x440) if landscape,
+                    "aspectRatio": "square" (exact 600px x 600px) if 1:1, "tall" (500px x 700px) if portrait, or "wide" (800px x 440px) if landscape,
                     "radius": integer 0-90 (use 55-75 for iOS rounded squares),
-                    "quickAction": "" or ("wifi"|"bluetooth"|"torch"|"sound"|"settings") if it's a quick control widget,
-                    "html": complete HTML+CSS+SVG snippet (body is already sized to 100% of the widget).
+                    "quickAction": "" or ("wifi"|"bluetooth"|"torch"|"sound"|"settings"),
+                    "html": a single root <div style="width:100%;height:100%;..."> containing the widget UI (do NOT include <html>, <head>, or <body> tags).
 
-                    RULES FOR PERFECT CLONING:
-                    1. Use flexbox/grid or clean absolute positioning so text NEVER overlaps graphics.
+                    STRICT RULES:
+                    1. Scale everything cleanly to the exact pixel box (600x600 for square, 800x440 for wide, 500x700 for tall) with comfortable padding (e.g. 36px) so nothing clips or overlaps.
                     2. Use live placeholders instead of hardcoded numbers:
                        - Time: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}
                        - Date: {{DATE}}, {{DAY}}
-                       - Battery: {{BATTERY}} (number only, e.g. 52), {{BATTERY_STATUS}} ("Charging"/"Charged"), {{CHARGE_ETA}} ("2.5 hours")
-                       - Bluetooth: {{BT_NAME}}, {{BT_BATTERY}} (number only)
+                       - Battery: {{BATTERY}} (number only, e.g. 52), {{BATTERY_STATUS}}, {{CHARGE_ETA}}
+                       - Bluetooth: {{BT_NAME}}, {{BT_BATTERY}}
                        - Analog clock hands: rotate({{HOUR_DEG}}deg) and rotate({{MIN_DEG}}deg)
-                    3. For dynamic battery progress (liquid fills, rings, segmented blocks), use CSS calc() or SVG stroke-dashoffset / clipPath driven by {{BATTERY}}!
-                    4. Use crisp inline <svg> for icons (lightning bolt, phone, watch, earbuds, case, etc.) with exact colors, glows (filter: drop-shadow), and gradients.
-                    5. Do NOT use external image URLs. Everything must be pure CSS + inline SVG.
+                    3. Use inline <svg> for icons, rings, and liquid fills. No external URLs or external fonts.
                 """.trimIndent()
 
                 val parts = JSONArray()
@@ -466,12 +464,12 @@ class MainActivity : AppCompatActivity() {
                 val systemInstruction = """
                     You are an elite UI/SVG widget designer. Create 3 distinctly different, stunning Android widgets for the user's request using pure HTML + CSS + inline SVG.
                     Return ONLY a raw JSON ARRAY of 3 objects (no markdown). Each object must have:
-                    "aspectRatio": "wide" (800x440), "square" (600x600), or "tall" (500x700),
+                    "aspectRatio": "wide" (800px x 440px), "square" (600px x 600px), or "tall" (500px x 700px),
                     "radius": integer 30-75,
                     "quickAction": "" or ("wifi"|"bluetooth"|"torch"|"sound"|"settings"),
-                    "html": complete self-contained HTML+CSS+SVG using live placeholders:
+                    "html": a single root <div style="width:100%;height:100%;..."> (no <html>/<head>/<body> tags) using live placeholders:
                       {{TIME}}, {{TIME_24}}, {{DATE}}, {{DAY}}, {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}, {{BT_NAME}}, {{BT_BATTERY}}, {{HOUR_DEG}}, {{MIN_DEG}}.
-                    No external images. Never overlap text and graphics.
+                    No external images or fonts. Keep comfortable padding so nothing clips or overlaps.
                     User request: $userPrompt
                 """.trimIndent()
 
