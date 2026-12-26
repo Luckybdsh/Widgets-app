@@ -42,8 +42,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var galleryContainer: LinearLayout
     private lateinit var btnSave: Button
 
+    private lateinit var homeTabView: View
+    private lateinit var libraryTabView: ScrollView
     private lateinit var libraryContainer: LinearLayout
-    private lateinit var tvLibraryLabel: TextView
+    private lateinit var navHomeBtn: TextView
+    private lateinit var navLibraryBtn: TextView
 
     private var activeConfig: WidgetConfig = WidgetConfig()
 
@@ -53,25 +56,26 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
 
-        activeWidgetPreview = findViewById(R.id.activeWidgetPreview)
-        btnEditPencil = findViewById(R.id.btnEditPencil)
-        etPrompt = findViewById(R.id.etPrompt)
-        btnGenerate = findViewById(R.id.btnGenerate)
-        btnClonePhoto = findViewById(R.id.btnClonePhoto)
-        tvGalleryLabel = findViewById(R.id.tvGalleryLabel)
-        galleryContainer = findViewById(R.id.galleryContainer)
-        btnSave = findViewById(R.id.btnSave)
+        setupTabbedRootLayout()
+
+        activeWidgetPreview = homeTabView.findViewById(R.id.activeWidgetPreview)
+        btnEditPencil = homeTabView.findViewById(R.id.btnEditPencil)
+        etPrompt = homeTabView.findViewById(R.id.etPrompt)
+        btnGenerate = homeTabView.findViewById(R.id.btnGenerate)
+        btnClonePhoto = homeTabView.findViewById(R.id.btnClonePhoto)
+        tvGalleryLabel = homeTabView.findViewById(R.id.tvGalleryLabel)
+        galleryContainer = homeTabView.findViewById(R.id.galleryContainer)
+        btnSave = homeTabView.findViewById(R.id.btnSave)
 
         requestBluetoothPermissionIfNeeded()
 
         activeConfig = WidgetPrefs.load(this)
         addPlusButtonOnPreview()
-        setupWidgetLibrarySection()
 
         updateActivePreview()
         refreshLibraryUI()
+        selectTab(isLibrary = false)
 
         btnEditPencil.setOnClickListener { openEditorSheet() }
         btnGenerate.setOnClickListener { generate3DesignsWithAI() }
@@ -80,6 +84,147 @@ class MainActivity : AppCompatActivity() {
         btnSave.setOnClickListener {
             WidgetPrefs.save(this, activeConfig)
             pinWidgetToHomeScreen(activeConfig)
+        }
+    }
+
+    private fun setupTabbedRootLayout() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0B0B0F"))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val contentFrame = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        // Tab 1: Home (existing activity_main layout)
+        homeTabView = layoutInflater.inflate(R.layout.activity_main, contentFrame, false)
+        contentFrame.addView(homeTabView)
+
+        // Tab 2: Dedicated Library Tab
+        libraryTabView = ScrollView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(Color.parseColor("#0B0B0F"))
+            visibility = View.GONE
+        }
+
+        val libInner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(24), dp(18), dp(24))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val libTitle = TextView(this).apply {
+            text = "📚 My Widget Library"
+            setTextColor(Color.WHITE)
+            textSize = 22f
+            setTypeface(null, Typeface.BOLD)
+        }
+
+        val libSub = TextView(this).apply {
+            text = "Tap a widget to edit, or tap + to place on your Home Screen."
+            setTextColor(Color.parseColor("#9CA3AF"))
+            textSize = 13f
+            setPadding(0, dp(4), 0, dp(18))
+        }
+
+        libraryContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        libInner.addView(libTitle)
+        libInner.addView(libSub)
+        libInner.addView(libraryContainer)
+        libraryTabView.addView(libInner)
+        contentFrame.addView(libraryTabView)
+
+        // Divider above bottom bar
+        val divider = View(this).apply {
+            setBackgroundColor(Color.parseColor("#27272A"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        }
+
+        // Bottom Navigation Bar
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.parseColor("#111116"))
+            setPadding(dp(12), dp(8), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(64)
+            )
+        }
+
+        navHomeBtn = makeNavTab("🏠  Home") { selectTab(isLibrary = false) }
+        navLibraryBtn = makeNavTab("📚  Library") { selectTab(isLibrary = true) }
+
+        bottomBar.addView(navHomeBtn)
+        bottomBar.addView(navLibraryBtn)
+
+        root.addView(contentFrame)
+        root.addView(divider)
+        root.addView(bottomBar)
+
+        setContentView(root)
+    }
+
+    private fun makeNavTab(label: String, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
+            text = label
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                setMargins(dp(6), 0, dp(6), 0)
+            }
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun selectTab(isLibrary: Boolean) {
+        homeTabView.visibility = if (isLibrary) View.GONE else View.VISIBLE
+        libraryTabView.visibility = if (isLibrary) View.VISIBLE else View.GONE
+
+        val activeBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(14).toFloat()
+            setColor(Color.parseColor("#2563EB"))
+        }
+        val inactiveBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(14).toFloat()
+            setColor(Color.TRANSPARENT)
+        }
+
+        if (isLibrary) {
+            navLibraryBtn.background = activeBg
+            navLibraryBtn.setTextColor(Color.WHITE)
+            navHomeBtn.background = inactiveBg
+            navHomeBtn.setTextColor(Color.parseColor("#9CA3AF"))
+            refreshLibraryUI()
+        } else {
+            navHomeBtn.background = activeBg
+            navHomeBtn.setTextColor(Color.WHITE)
+            navLibraryBtn.background = inactiveBg
+            navLibraryBtn.setTextColor(Color.parseColor("#9CA3AF"))
         }
     }
 
@@ -150,35 +295,11 @@ class MainActivity : AppCompatActivity() {
                 WidgetPrefs.save(this@MainActivity, activeConfig)
                 WidgetPrefs.addToLibrary(this@MainActivity, activeConfig)
                 refreshLibraryUI()
-                Toast.makeText(this@MainActivity, "Added to Widget Library!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Added to Library!", Toast.LENGTH_SHORT).show()
             }
         }
         wrapper.addView(btnPlus)
         parent.addView(wrapper, index)
-    }
-
-    private fun setupWidgetLibrarySection() {
-        val parent = galleryContainer.parent as? LinearLayout ?: return
-        val insertIndex = parent.indexOfChild(galleryContainer) + 1
-
-        tvLibraryLabel = TextView(this).apply {
-            text = "📚 My Widget Library (Tap + to place on Home Screen)"
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(20), 0, dp(8))
-        }
-
-        libraryContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        }
-
-        parent.addView(tvLibraryLabel, insertIndex)
-        parent.addView(libraryContainer, insertIndex + 1)
     }
 
     private fun refreshLibraryUI() {
@@ -188,10 +309,11 @@ class MainActivity : AppCompatActivity() {
 
         if (library.isEmpty()) {
             val emptyTv = TextView(this).apply {
-                text = "No saved widgets yet. Tap + on the preview to save a widget here."
-                setTextColor(Color.LTGRAY)
-                textSize = 13f
-                setPadding(0, dp(4), 0, dp(16))
+                text = "Your library is empty.\nGo to Home and tap + on any widget preview to save it here."
+                setTextColor(Color.parseColor("#9CA3AF"))
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(dp(16), dp(60), dp(16), dp(24))
             }
             libraryContainer.addView(emptyTv)
             return
@@ -203,7 +325,7 @@ class MainActivity : AppCompatActivity() {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
-                lp.setMargins(0, 0, 0, dp(14))
+                lp.setMargins(0, 0, 0, dp(18))
                 layoutParams = lp
             }
 
@@ -217,7 +339,8 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     activeConfig = item
                     updateActivePreview()
-                    Toast.makeText(this@MainActivity, "Loaded into preview! Tap ✏️ to edit.", Toast.LENGTH_SHORT).show()
+                    selectTab(isLibrary = false)
+                    Toast.makeText(this@MainActivity, "Loaded into preview!", Toast.LENGTH_SHORT).show()
                 }
             }
             card.addView(img)
