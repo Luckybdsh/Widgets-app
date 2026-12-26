@@ -35,16 +35,18 @@ data class WidgetConfig(
         const val DEFAULT_HTML = """
             <style>
               * { box-sizing: border-box; margin: 0; padding: 0; }
-              body {
-                width: 100vw; height: 100vh; background: #111114;
+              .wrap {
+                width: 100%; height: 100%; background: #111114;
                 display: flex; flex-direction: column; align-items: center; justify-content: center;
-                font-family: sans-serif; color: #fff; overflow: hidden;
+                font-family: sans-serif; color: #fff;
               }
               .time { font-size: 130px; font-weight: 800; letter-spacing: -4px; line-height: 1; }
-              .meta { margin-top: 14px; font-size: 28px; color: #9CA3AF; font-weight: 600; }
+              .meta { margin-top: 16px; font-size: 28px; color: #9CA3AF; font-weight: 600; }
             </style>
-            <div class="time">{{TIME}}</div>
-            <div class="meta">{{DATE}} • ⚡ {{BATTERY}}%</div>
+            <div class="wrap">
+              <div class="time">{{TIME}}</div>
+              <div class="meta">{{DATE}} • ⚡ {{BATTERY}}%</div>
+            </div>
         """
     }
 }
@@ -251,31 +253,41 @@ object HtmlWidgetRenderer {
         }
 
         val liveBody = injectLiveValues(context, config.html)
-        val fullDoc = if (liveBody.contains("<html", ignoreCase = true)) {
-            liveBody
-        } else {
-            """
+        val fullDoc = """
             <!DOCTYPE html>
             <html>
             <head>
+              <meta charset="utf-8" />
               <meta name="viewport" content="width=$w, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-              <style>html, body { width: ${w}px; height:${h}px; margin: 0; padding: 0; overflow: hidden; background: transparent; }</style>
+              <style>
+                * { box-sizing: border-box; }
+                html, body {
+                  width: ${w}px;
+                  height: ${h}px;
+                  margin: 0;
+                  padding: 0;
+                  overflow: hidden;
+                  background: transparent;
+                  font-family: -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+                }
+              </style>
             </head>
             <body>$liveBody</body>
             </html>
-            """.trimIndent()
-        }
+        """.trimIndent()
 
         mainHandler.post {
             try {
                 val webView = WebView(context.applicationContext)
                 webView.setBackgroundColor(Color.TRANSPARENT)
                 webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                webView.setInitialScale(100)
                 webView.settings.apply {
                     javaScriptEnabled = true
                     cacheMode = WebSettings.LOAD_DEFAULT
-                    useWideViewPort = false
+                    useWideViewPort = true
                     loadWithOverviewMode = false
+                    textZoom = 100
                 }
 
                 webView.measure(
@@ -298,20 +310,18 @@ object HtmlWidgetRenderer {
                         webView.destroy()
                         onReady(finalBmp)
                     } catch (_: Exception) {
-                        val fallback = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                        onReady(fallback)
+                        onReady(Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888))
                     }
                 }
 
                 webView.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
-                        mainHandler.postDelayed({ snapBitmap() }, 180L)
+                        mainHandler.postDelayed({ snapBitmap() }, 220L)
                     }
                 }
 
-                // Safety timeout in case a remote font hangs
-                mainHandler.postDelayed({ snapBitmap() }, 1800L)
-                webView.loadDataWithBaseURL("https://fonts.googleapis.com/", fullDoc, "text/html", "UTF-8", null)
+                mainHandler.postDelayed({ snapBitmap() }, 2000L)
+                webView.loadDataWithBaseURL("https://localhost/", fullDoc, "text/html", "UTF-8", null)
             } catch (_: Exception) {
                 onReady(Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888))
             }
