@@ -9,7 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
+import android.provider.AlarmClock
 import android.provider.Settings
 import android.widget.RemoteViews
 
@@ -68,7 +70,7 @@ class CustomWidgetProvider : AppWidgetProvider() {
             ACTION_QUICK_CONTROL -> {
                 val actionType = intent.getStringExtra(EXTRA_CONTROL_ACTION) ?: return
                 val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)
-                executeQuickControl(context, actionType)
+                executeToggleControl(context, actionType)
                 if (widgetId != -1) {
                     val pendingResult = goAsync()
                     updateAppWidget(context, AppWidgetManager.getInstance(context), widgetId) {
@@ -79,7 +81,7 @@ class CustomWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    private fun executeQuickControl(context: Context, action: String) {
+    private fun executeToggleControl(context: Context, action: String) {
         try {
             when (action) {
                 "torch" -> {
@@ -97,27 +99,6 @@ class CustomWidgetProvider : AppWidgetProvider() {
                         AudioManager.RINGER_MODE_NORMAL
                     }
                 }
-                "wifi" -> {
-                    val i = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
-                    } else {
-                        Intent(Settings.ACTION_WIFI_SETTINGS)
-                    }
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(i)
-                }
-                "bluetooth" -> {
-                    val i = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(i)
-                }
-                "settings" -> {
-                    val i = Intent(Settings.ACTION_SETTINGS).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(i)
-                }
             }
         } catch (_: Exception) {}
     }
@@ -126,6 +107,59 @@ class CustomWidgetProvider : AppWidgetProvider() {
         private const val ACTION_TICK = "com.widgets.app.ACTION_WIDGET_TICK"
         private const val ACTION_QUICK_CONTROL = "com.widgets.app.ACTION_QUICK_CONTROL"
         private const val EXTRA_CONTROL_ACTION = "extra_control_action"
+
+        private fun resolveAction(config: WidgetConfig): String {
+            val explicit = config.quickAction.trim().lowercase()
+            if (explicit.isNotBlank()) return explicit
+
+            // Auto-detect widget type for existing or untagged widgets
+            val html = config.html.lowercase()
+            return when {
+                html.contains("{{bt_name}}") || html.contains("{{bt_battery}}") || html.contains("earbud") || html.contains("airpod") -> "bluetooth"
+                html.contains("{{battery}}") || html.contains("{{charge_eta}}") || html.contains("charged") -> "battery"
+                html.contains("weather") || html.contains("°c") || html.contains("°f") || html.contains("forecast") -> "weather"
+                html.contains("{{time}}") || html.contains("{{time_24}}") || html.contains("{{hour_deg}}") || html.contains("{{hour}}") -> "clock"
+                html.contains("{{date}}") || html.contains("{{day}}") -> "calendar"
+                else -> ""
+            }
+        }
+
+        private fun buildRedirectIntent(context: Context, action: String): Intent {
+            return when (action) {
+                "clock" -> Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                "weather" -> Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=weather")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                "battery" -> Intent(Intent.ACTION_POWER_USAGE_SUMMARY).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                "wifi" -> {
+                    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+                    } else {
+                        Intent(Settings.ACTION_WIFI_SETTINGS)
+                    }
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                "calendar" -> Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.calendar/time/")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                "music" -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                "settings" -> Intent(Settings.ACTION_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                else -> Intent(context, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+        }
 
         fun updateAppWidget(
             context: Context,
@@ -138,10 +172,11 @@ class CustomWidgetProvider : AppWidgetProvider() {
                 val views = RemoteViews(context.packageName, R.layout.widget_layout)
                 views.setImageViewBitmap(R.id.widgetCanvasImage, rendered)
 
-                val clickPending = if (config.quickAction.isNotBlank()) {
+                val action = resolveAction(config)
+                val clickPending = if (action == "torch" || action == "sound") {
                     val ctrlIntent = Intent(context, CustomWidgetProvider::class.java).apply {
-                        action = ACTION_QUICK_CONTROL
-                        putExtra(EXTRA_CONTROL_ACTION, config.quickAction)
+                        this.action = ACTION_QUICK_CONTROL
+                        putExtra(EXTRA_CONTROL_ACTION, action)
                         putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                     }
                     PendingIntent.getBroadcast(
@@ -149,12 +184,13 @@ class CustomWidgetProvider : AppWidgetProvider() {
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
                 } else {
-                    val mainIntent = Intent(context, MainActivity::class.java)
+                    val targetIntent = buildRedirectIntent(context, action)
                     PendingIntent.getActivity(
-                        context, appWidgetId, mainIntent,
+                        context, appWidgetId, targetIntent,
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
                 }
+
                 views.setOnClickPendingIntent(R.id.widgetRoot, clickPending)
                 appWidgetManager.updateAppWidget(appWidgetId, views)
                 onDone()
