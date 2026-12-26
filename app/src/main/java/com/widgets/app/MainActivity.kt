@@ -47,11 +47,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var libraryContainer: LinearLayout
     private lateinit var navHomeBtn: TextView
     private lateinit var navLibraryBtn: TextView
+    private var btnRegeneratePreview: TextView? = null
 
     private var activeConfig: WidgetConfig = WidgetConfig()
+    private var lastClonedUri: Uri? = null
+    private var lastGeneratedPrompt: String = ""
+    private var lastSourceType: String = "" // "clone" or "prompt"
 
     private val pickImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) cloneWidgetFromPhoto(uri)
+        if (uri != null) cloneWidgetFromPhoto(uri, isRegenerate = false)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,7 +75,7 @@ class MainActivity : AppCompatActivity() {
         requestBluetoothPermissionIfNeeded()
 
         activeConfig = WidgetPrefs.load(this)
-        addPlusButtonOnPreview()
+        addPreviewActionButtons()
 
         updateActivePreview()
         refreshLibraryUI()
@@ -261,7 +265,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun addPlusButtonOnPreview() {
+    private fun addPreviewActionButtons() {
         val parent = activeWidgetPreview.parent as? ViewGroup ?: return
         val index = parent.indexOfChild(activeWidgetPreview)
         val originalParams = activeWidgetPreview.layoutParams
@@ -274,6 +278,24 @@ class MainActivity : AppCompatActivity() {
         )
         wrapper.addView(activeWidgetPreview)
 
+        // Regenerate button (↻) right next to +
+        val btnRegen = makeActionBadge(
+            symbol = "↻",
+            bgColorHex = "#D918181B",
+            textColorHex = "#FFFFFF",
+            strokeColorHex = "#55FFFFFF",
+            sizeDp = 42,
+            textSp = 21f
+        ).apply {
+            val lp = FrameLayout.LayoutParams(dp(42), dp(42), Gravity.BOTTOM or Gravity.END)
+            lp.setMargins(0, 0, dp(64), dp(12))
+            layoutParams = lp
+            setOnClickListener { regenerateLastWidget() }
+        }
+        btnRegeneratePreview = btnRegen
+        wrapper.addView(btnRegen)
+
+        // Add to Library button (+)
         val btnPlus = makeActionBadge(
             symbol = "+",
             bgColorHex = "#3B82F6",
@@ -296,6 +318,36 @@ class MainActivity : AppCompatActivity() {
         }
         wrapper.addView(btnPlus)
         parent.addView(wrapper, index)
+    }
+
+    private fun regenerateLastWidget() {
+        when (lastSourceType) {
+            "clone" -> {
+                val uri = lastClonedUri
+                if (uri != null) {
+                    Toast.makeText(this, "Regenerating cloned widget...", Toast.LENGTH_SHORT).show()
+                    cloneWidgetFromPhoto(uri, isRegenerate = true)
+                } else {
+                    Toast.makeText(this, "Pick a photo to clone first.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            "prompt" -> {
+                if (lastGeneratedPrompt.isNotBlank()) {
+                    etPrompt.setText(lastGeneratedPrompt)
+                    Toast.makeText(this, "Regenerating 3 fresh designs...", Toast.LENGTH_SHORT).show()
+                    generate3DesignsWithAI()
+                } else {
+                    Toast.makeText(this, "Enter a prompt and generate first.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            else -> {
+                if (etPrompt.text.toString().trim().isNotEmpty()) {
+                    generate3DesignsWithAI()
+                } else {
+                    Toast.makeText(this, "Generate or clone a widget first to regenerate it.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     private fun refreshLibraryUI() {
@@ -494,15 +546,19 @@ class MainActivity : AppCompatActivity() {
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
-    private fun cloneWidgetFromPhoto(uri: Uri) {
+    private fun cloneWidgetFromPhoto(uri: Uri, isRegenerate: Boolean = false) {
         val apiKey = BuildConfig.GEMINI_API_KEY.trim()
         if (apiKey.isEmpty()) {
             Toast.makeText(this, "API key missing in GitHub Secrets.", Toast.LENGTH_LONG).show()
             return
         }
 
+        lastClonedUri = uri
+        lastSourceType = "clone"
+
         btnClonePhoto.isEnabled = false
-        btnClonePhoto.text = "📷 Cloning with HTML/SVG Engine..."
+        btnRegeneratePreview?.isEnabled = false
+        btnClonePhoto.text = if (isRegenerate) "↻ Regenerating Cleaner Clone..." else "📷 Cloning with HTML/SVG Engine..."
 
         thread {
             try {
@@ -513,6 +569,10 @@ class MainActivity : AppCompatActivity() {
                     setRequestProperty("Content-Type", "application/json")
                     doOutput = true
                 }
+
+                val retryNote = if (isRegenerate) {
+                    "\nIMPORTANT RETRY: The previous attempt had layout or visual flaws. Pay extra attention to exact proportions, alignment, clean spacing, and zero overlapping elements."
+                } else ""
 
                 val instruction = """
                     You are an elite UI/SVG engineer. Recreate this widget photo accurately using self-contained HTML + CSS + inline SVG.
@@ -530,7 +590,7 @@ class MainActivity : AppCompatActivity() {
                        - Battery: {{BATTERY}} (number only, e.g. 52), {{BATTERY_STATUS}}, {{CHARGE_ETA}}
                        - Bluetooth: {{BT_NAME}}, {{BT_BATTERY}}
                        - Analog clock hands: rotate({{HOUR_DEG}}deg) and rotate({{MIN_DEG}}deg)
-                    3. Use inline <svg> for icons, rings, and liquid fills. No external URLs or external fonts.
+                    3. Use inline <svg> for icons, rings, and liquid fills. No external URLs or external fonts.$retryNote
                 """.trimIndent()
 
                 val parts = JSONArray()
@@ -542,7 +602,7 @@ class MainActivity : AppCompatActivity() {
                     .put(
                         "generationConfig",
                         JSONObject()
-                            .put("temperature", 0.1)
+                            .put("temperature", if (isRegenerate) 0.35 else 0.1)
                             .put("responseMimeType", "application/json")
                     )
 
@@ -565,13 +625,15 @@ class MainActivity : AppCompatActivity() {
                     updateActivePreview()
                     WidgetPrefs.save(this, activeConfig)
                     btnClonePhoto.isEnabled = true
+                    btnRegeneratePreview?.isEnabled = true
                     btnClonePhoto.text = "📷 Clone Widget from Photo"
-                    Toast.makeText(this, "Cloned! Tap + on preview to save to Library.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Cloned! Tap + to save or ↻ to retry.", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     Toast.makeText(this, "Clone Error: ${e.message}", Toast.LENGTH_LONG).show()
                     btnClonePhoto.isEnabled = true
+                    btnRegeneratePreview?.isEnabled = true
                     btnClonePhoto.text = "📷 Clone Widget from Photo"
                 }
             }
@@ -591,7 +653,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        lastGeneratedPrompt = userPrompt
+        lastSourceType = "prompt"
+
         btnGenerate.isEnabled = false
+        btnRegeneratePreview?.isEnabled = false
         btnGenerate.text = "✨ Designing 3 Options..."
 
         thread {
@@ -644,12 +710,14 @@ class MainActivity : AppCompatActivity() {
                         showGeneratedGallery(designs)
                     }
                     btnGenerate.isEnabled = true
+                    btnRegeneratePreview?.isEnabled = true
                     btnGenerate.text = "✨ Generate 3 Designs"
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     Toast.makeText(this, "AI Error: ${e.message}", Toast.LENGTH_LONG).show()
                     btnGenerate.isEnabled = true
+                    btnRegeneratePreview?.isEnabled = true
                     btnGenerate.text = "✨ Generate 3 Designs"
                 }
             }
