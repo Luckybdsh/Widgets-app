@@ -20,6 +20,8 @@ import java.net.URL
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlin.math.PI
+import kotlin.math.sin
 
 data class AnalogClockConfig(
     val enabled: Boolean = false,
@@ -39,16 +41,41 @@ data class AnalogClockConfig(
 )
 
 data class WidgetProgress(
-    val style: String = "ring",         // "ring" or "bar"
-    val source: String = "battery",     // "battery", "bt_battery"
+    val style: String = "ring",         // "ring", "bar", "segmented"
+    val source: String = "battery",     // "battery", "bt_battery", "fixed"
+    val fixedValue: Int = 75,           // used when source == "fixed" (e.g. demo/secondary devices)
     val x: Float = 0.5f,
     val y: Float = 0.5f,
-    val w: Float = 0.35f,               // diameter (ring) or width (bar)
-    val h: Float = 0.08f,               // bar height (bar only)
+    val w: Float = 0.35f,               // diameter (ring) or width (bar/segmented)
+    val h: Float = 0.08f,               // height (bar/segmented)
     val strokeWidth: Float = 18f,       // ring thickness
+    val segments: Int = 5,              // block count for "segmented"
     val fillColor: String = "#22C55E",
+    val fillColor2: String = "",        // optional gradient end color
     val trackColor: String = "#333333",
+    val frameColor: String = "",        // optional outer pill border for segmented bar
+    val frameWidth: Float = 0f,
+    val glowRadius: Float = 0f,
     val alpha: Int = 255
+)
+
+data class WidgetVector(
+    val path: String = "",              // SVG path data in 0..100 coordinate space
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    val w: Float = 0.25f,
+    val h: Float = 0.25f,
+    val fillColor: String = "#FFFFFF",
+    val fillColor2: String = "",
+    val trackColor: String = "",        // background silhouette color when fillSource != "none"
+    val strokeColor: String = "",
+    val strokeWidth: Float = 0f,
+    val alpha: Int = 255,
+    val glowRadius: Float = 0f,
+    val glowColor: String = "",
+    val fillSource: String = "none",    // "none", "battery", "bt_battery"
+    val fillDir: String = "bottom",     // "bottom", "left"
+    val wave: Boolean = false           // liquid wave crest when dynamically filled
 )
 
 data class WidgetControl(
@@ -79,7 +106,7 @@ data class WidgetShape(
 )
 
 data class WidgetElement(
-    val type: String = "text",          // "time", "date", "battery", "battery_status", "bt_name", "bt_battery", "text"
+    val type: String = "text",          // "time", "date", "battery", "battery_status", "charge_eta", "bt_name", "bt_battery", "text"
     val text: String = "",
     val x: Float = 0.5f,
     val y: Float = 0.5f,
@@ -106,6 +133,7 @@ data class WidgetElement(
 data class WidgetConfig(
     val id: String = UUID.randomUUID().toString(),
     val photoPath: String = "",
+    val aspectRatio: String = "wide",   // "wide" (800x440), "square" (600x600), "tall" (500x700)
     val quickAction: String = "",       // "", "wifi", "bluetooth", "torch", "sound", "settings"
     val bgType: String = "solid",       // "solid", "gradient", "transparent", "photo"
     val stylePreset: String = "minimal",// "minimal", "orb", "neon", "glass"
@@ -117,6 +145,7 @@ data class WidgetConfig(
     val fontStyle: String = "custom",
     val analogClock: AnalogClockConfig? = null,
     val progressItems: List<WidgetProgress> = emptyList(),
+    val vectors: List<WidgetVector> = emptyList(),
     val controls: List<WidgetControl> = emptyList(),
     val shapes: List<WidgetShape> = emptyList(),
     val elements: List<WidgetElement> = listOf(
@@ -142,6 +171,7 @@ object WidgetPrefs {
         return JSONObject().apply {
             put("id", config.id)
             put("photoPath", config.photoPath)
+            put("aspectRatio", config.aspectRatio)
             put("quickAction", config.quickAction)
             put("bgType", config.bgType)
             put("stylePreset", config.stylePreset)
@@ -177,17 +207,46 @@ object WidgetPrefs {
                 progArr.put(JSONObject().apply {
                     put("style", p.style)
                     put("source", p.source)
+                    put("fixedValue", p.fixedValue)
                     put("x", p.x.toDouble())
                     put("y", p.y.toDouble())
                     put("w", p.w.toDouble())
                     put("h", p.h.toDouble())
                     put("strokeWidth", p.strokeWidth.toDouble())
+                    put("segments", p.segments)
                     put("fillColor", p.fillColor)
+                    put("fillColor2", p.fillColor2)
                     put("trackColor", p.trackColor)
+                    put("frameColor", p.frameColor)
+                    put("frameWidth", p.frameWidth.toDouble())
+                    put("glowRadius", p.glowRadius.toDouble())
                     put("alpha", p.alpha)
                 })
             }
             put("progressItems", progArr)
+
+            val vecArr = JSONArray()
+            for (v in config.vectors) {
+                vecArr.put(JSONObject().apply {
+                    put("path", v.path)
+                    put("x", v.x.toDouble())
+                    put("y", v.y.toDouble())
+                    put("w", v.w.toDouble())
+                    put("h", v.h.toDouble())
+                    put("fillColor", v.fillColor)
+                    put("fillColor2", v.fillColor2)
+                    put("trackColor", v.trackColor)
+                    put("strokeColor", v.strokeColor)
+                    put("strokeWidth", v.strokeWidth.toDouble())
+                    put("alpha", v.alpha)
+                    put("glowRadius", v.glowRadius.toDouble())
+                    put("glowColor", v.glowColor)
+                    put("fillSource", v.fillSource)
+                    put("fillDir", v.fillDir)
+                    put("wave", v.wave)
+                })
+            }
+            put("vectors", vecArr)
 
             val ctrlArr = JSONArray()
             for (c in config.controls) {
@@ -374,14 +433,50 @@ object WidgetPrefs {
                     WidgetProgress(
                         style = p.optString("style", "ring"),
                         source = p.optString("source", "battery"),
+                        fixedValue = p.optInt("fixedValue", 75).coerceIn(0, 100),
                         x = p.optDouble("x", 0.5).toFloat().coerceIn(0.05f, 0.95f),
                         y = p.optDouble("y", 0.5).toFloat().coerceIn(0.05f, 0.95f),
                         w = p.optDouble("w", 0.35).toFloat().coerceIn(0.08f, 0.95f),
-                        h = p.optDouble("h", 0.08).toFloat().coerceIn(0.02f, 0.5f),
+                        h = p.optDouble("h", 0.08).toFloat().coerceIn(0.02f, 0.6f),
                         strokeWidth = p.optDouble("strokeWidth", 18.0).toFloat().coerceIn(4f, 50f),
+                        segments = p.optInt("segments", 5).coerceIn(2, 12),
                         fillColor = p.optString("fillColor", "#22C55E"),
+                        fillColor2 = p.optString("fillColor2", ""),
                         trackColor = p.optString("trackColor", "#333333"),
+                        frameColor = p.optString("frameColor", ""),
+                        frameWidth = p.optDouble("frameWidth", 0.0).toFloat().coerceIn(0f, 20f),
+                        glowRadius = p.optDouble("glowRadius", 0.0).toFloat().coerceIn(0f, 40f),
                         alpha = p.optInt("alpha", 255).coerceIn(0, 255)
+                    )
+                )
+            }
+        }
+
+        val vectors = mutableListOf<WidgetVector>()
+        val vArr = obj.optJSONArray("vectors")
+        if (vArr != null) {
+            for (i in 0 until vArr.length()) {
+                val v = vArr.getJSONObject(i)
+                val pathStr = v.optString("path", "")
+                if (pathStr.isBlank()) continue
+                vectors.add(
+                    WidgetVector(
+                        path = pathStr,
+                        x = v.optDouble("x", 0.5).toFloat().coerceIn(0f, 1f),
+                        y = v.optDouble("y", 0.5).toFloat().coerceIn(0f, 1f),
+                        w = v.optDouble("w", 0.25).toFloat().coerceIn(0.02f, 1.2f),
+                        h = v.optDouble("h", 0.25).toFloat().coerceIn(0.02f, 1.2f),
+                        fillColor = v.optString("fillColor", "#FFFFFF"),
+                        fillColor2 = v.optString("fillColor2", ""),
+                        trackColor = v.optString("trackColor", ""),
+                        strokeColor = v.optString("strokeColor", ""),
+                        strokeWidth = v.optDouble("strokeWidth", 0.0).toFloat().coerceIn(0f, 20f),
+                        alpha = v.optInt("alpha", 255).coerceIn(0, 255),
+                        glowRadius = v.optDouble("glowRadius", 0.0).toFloat().coerceIn(0f, 45f),
+                        glowColor = v.optString("glowColor", ""),
+                        fillSource = v.optString("fillSource", "none"),
+                        fillDir = v.optString("fillDir", "bottom"),
+                        wave = v.optBoolean("wave", false)
                     )
                 )
             }
@@ -443,7 +538,7 @@ object WidgetPrefs {
                         text = e.optString("text", ""),
                         x = e.optDouble("x", 0.5).toFloat().coerceIn(0.02f, 0.98f),
                         y = e.optDouble("y", 0.5).toFloat().coerceIn(0.05f, 0.98f),
-                        size = e.optDouble("size", 0.25).toFloat().coerceIn(0.04f, 0.95f),
+                        size = e.optDouble("size", 0.25).toFloat().coerceIn(0.03f, 0.95f),
                         color = e.optString("color", "#FFFFFF"),
                         alpha = e.optInt("alpha", 255).coerceIn(0, 255),
                         align = e.optString("align", "center"),
@@ -466,7 +561,8 @@ object WidgetPrefs {
             }
         }
 
-        val hasVisual = els.isNotEmpty() || analogClock != null || progressItems.isNotEmpty() || controls.isNotEmpty()
+        val hasVisual = els.isNotEmpty() || analogClock != null || progressItems.isNotEmpty() ||
+            vectors.isNotEmpty() || controls.isNotEmpty()
         val finalElements = if (hasVisual) els else WidgetConfig().elements
         val derivedQuickAction = obj.optString("quickAction", "").ifBlank {
             controls.firstOrNull()?.action ?: ""
@@ -475,6 +571,7 @@ object WidgetPrefs {
         return WidgetConfig(
             id = obj.optString("id", "").ifBlank { UUID.randomUUID().toString() },
             photoPath = obj.optString("photoPath", ""),
+            aspectRatio = obj.optString("aspectRatio", "wide"),
             quickAction = derivedQuickAction,
             bgType = obj.optString("bgType", if (obj.optBoolean("usePhotoBg", false)) "photo" else "solid"),
             stylePreset = obj.optString("stylePreset", "minimal"),
@@ -482,10 +579,11 @@ object WidgetPrefs {
             bgColor2 = obj.optString("bgColor2", obj.optString("bgColor", "#000000")),
             borderColor = obj.optString("borderColor", "#FFFFFF"),
             alpha = obj.optInt("alpha", 255).coerceIn(0, 255),
-            radius = obj.optInt("radius", 40).coerceIn(0, 80),
+            radius = obj.optInt("radius", 40).coerceIn(0, 120),
             fontStyle = obj.optString("fontStyle", "custom"),
             analogClock = analogClock,
             progressItems = progressItems,
+            vectors = vectors,
             controls = controls,
             shapes = shapes,
             elements = finalElements
@@ -496,6 +594,108 @@ object WidgetPrefs {
 
     fun createUniquePhotoBgFile(context: Context): File =
         File(context.filesDir, "cloned_bg_${System.currentTimeMillis()}.jpg")
+}
+
+object SvgPathParser {
+    private val TOKEN_REGEX = Regex("[MmLlHhVvCcQqZz]|[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?")
+
+    fun parseToRect(pathData: String, dst: RectF): Path {
+        val raw = Path()
+        val tokens = TOKEN_REGEX.findAll(pathData).map { it.value }.toList()
+        var idx = 0
+        var cmd = ' '
+        var cx = 0f
+        var cy = 0f
+        var sx = 0f
+        var sy = 0f
+
+        fun hasNum(): Boolean = idx < tokens.size && tokens[idx].firstOrNull()?.let {
+            it in '0'..'9' || it == '-' || it == '+' || it == '.'
+        } == true
+
+        fun nextFloat(): Float = if (idx < tokens.size) tokens[idx++].toFloatOrNull() ?: 0f else 0f
+
+        try {
+            while (idx < tokens.size) {
+                val t = tokens[idx]
+                if (t.length == 1 && t[0].isLetter()) {
+                    cmd = t[0]
+                    idx++
+                }
+                when (cmd) {
+                    'M', 'm' -> {
+                        var first = true
+                        while (hasNum()) {
+                            val x = nextFloat()
+                            val y = nextFloat()
+                            if (cmd == 'm') { cx += x; cy += y } else { cx = x; cy = y }
+                            if (first) { raw.moveTo(cx, cy); sx = cx; sy = cy; first = false }
+                            else raw.lineTo(cx, cy)
+                        }
+                    }
+                    'L', 'l' -> {
+                        while (hasNum()) {
+                            val x = nextFloat()
+                            val y = nextFloat()
+                            if (cmd == 'l') { cx += x; cy += y } else { cx = x; cy = y }
+                            raw.lineTo(cx, cy)
+                        }
+                    }
+                    'H', 'h' -> {
+                        while (hasNum()) {
+                            val x = nextFloat()
+                            cx = if (cmd == 'h') cx + x else x
+                            raw.lineTo(cx, cy)
+                        }
+                    }
+                    'V', 'v' -> {
+                        while (hasNum()) {
+                            val y = nextFloat()
+                            cy = if (cmd == 'v') cy + y else y
+                            raw.lineTo(cx, cy)
+                        }
+                    }
+                    'C', 'c' -> {
+                        while (hasNum()) {
+                            val x1 = nextFloat(); val y1 = nextFloat()
+                            val x2 = nextFloat(); val y2 = nextFloat()
+                            val x = nextFloat(); val y = nextFloat()
+                            if (cmd == 'c') {
+                                raw.cubicTo(cx + x1, cy + y1, cx + x2, cy + y2, cx + x, cy + y)
+                                cx += x; cy += y
+                            } else {
+                                raw.cubicTo(x1, y1, x2, y2, x, y)
+                                cx = x; cy = y
+                            }
+                        }
+                    }
+                    'Q', 'q' -> {
+                        while (hasNum()) {
+                            val x1 = nextFloat(); val y1 = nextFloat()
+                            val x = nextFloat(); val y = nextFloat()
+                            if (cmd == 'q') {
+                                raw.quadTo(cx + x1, cy + y1, cx + x, cy + y)
+                                cx += x; cy += y
+                            } else {
+                                raw.quadTo(x1, y1, x, y)
+                                cx = x; cy = y
+                            }
+                        }
+                    }
+                    'Z', 'z' -> {
+                        raw.close()
+                        cx = sx; cy = sy
+                    }
+                    else -> idx++
+                }
+            }
+        } catch (_: Exception) {}
+
+        val matrix = Matrix()
+        matrix.setRectToRect(RectF(0f, 0f, 100f, 100f), dst, Matrix.ScaleToFit.FILL)
+        raw.transform(matrix)
+        return raw
+    }
 }
 
 object FontDownloader {
@@ -617,11 +817,22 @@ object WidgetRenderer {
         }
     }
 
-    fun createFullPreviewBitmap(context: Context, config: WidgetConfig, width: Int = 800, height: Int = 440): Bitmap {
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    fun createFullPreviewBitmap(context: Context, config: WidgetConfig, width: Int = 0, height: Int = 0): Bitmap {
+        val w = if (width > 0) width else when (config.aspectRatio) {
+            "square" -> 600
+            "tall" -> 500
+            else -> 800
+        }
+        val h = if (height > 0) height else when (config.aspectRatio) {
+            "square" -> 600
+            "tall" -> 700
+            else -> 440
+        }
+
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val pad = 6f
-        val rect = RectF(pad, pad, width - pad, height - pad)
+        val rect = RectF(pad, pad, w - pad, h - pad)
         val r = config.radius.toFloat() * 1.8f
 
         val clipPath = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
@@ -651,7 +862,7 @@ object WidgetRenderer {
                 val c1 = safeColor(config.bgColor, "#1A103C", config.alpha)
                 val c2 = safeColor(config.bgColor2, "#3B1D5E", config.alpha)
                 val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(), c1, c2, Shader.TileMode.CLAMP)
+                    shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), c1, c2, Shader.TileMode.CLAMP)
                 }
                 canvas.drawRoundRect(rect, r, r, bgPaint)
             }
@@ -662,7 +873,7 @@ object WidgetRenderer {
             "orb" -> {
                 val orb1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     shader = RadialGradient(
-                        width * 0.85f, height * 0.2f, width * 0.45f,
+                        w * 0.85f, h * 0.2f, w * 0.45f,
                         Color.argb(120, Color.red(borderBase), Color.green(borderBase), Color.blue(borderBase)),
                         Color.TRANSPARENT, Shader.TileMode.CLAMP
                     )
@@ -672,7 +883,7 @@ object WidgetRenderer {
             "glass" -> {
                 val sheen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     shader = LinearGradient(
-                        0f, 0f, 0f, height * 0.6f,
+                        0f, 0f, 0f, h * 0.6f,
                         Color.argb(65, 255, 255, 255),
                         Color.TRANSPARENT, Shader.TileMode.CLAMP
                     )
@@ -692,7 +903,7 @@ object WidgetRenderer {
         val (batteryPct, isCharging) = getBatteryInfo(context)
         val btInfo = getBluetoothInfo(context)
 
-        // 2. Universal Vector Shapes
+        // 2. Universal Vector Shapes (pills, dividers, circles)
         for (s in config.shapes) {
             val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = safeColor(s.color, "#FFFFFF", s.alpha)
@@ -700,74 +911,222 @@ object WidgetRenderer {
                     setShadowLayer(s.glowRadius, 0f, 0f, safeColor(s.glowColor, s.color, 255))
                 }
             }
-            val cx = width * s.x
-            val cy = height * s.y
+            val cx = w * s.x
+            val cy = h * s.y
             when (s.shape) {
-                "circle" -> canvas.drawCircle(cx, cy, height * s.w * 0.5f, sp)
+                "circle" -> canvas.drawCircle(cx, cy, minOf(w, h) * s.w * 0.5f, sp)
                 "line" -> {
-                    sp.strokeWidth = (height * s.h).coerceAtLeast(2f)
-                    val halfW = width * s.w * 0.5f
+                    sp.strokeWidth = (h * s.h).coerceAtLeast(2f)
+                    val halfW = w * s.w * 0.5f
                     canvas.drawLine(cx - halfW, cy, cx + halfW, cy, sp)
                 }
                 else -> {
-                    val halfW = width * s.w * 0.5f
-                    val halfH = height * s.h * 0.5f
+                    val halfW = w * s.w * 0.5f
+                    val halfH = h * s.h * 0.5f
                     canvas.drawRoundRect(RectF(cx - halfW, cy - halfH, cx + halfW, cy + halfH), s.radius, s.radius, sp)
                 }
             }
         }
 
-        // 3. Progress Rings & Bars (Battery / Earbuds)
+        // 3. Progress Rings, Bars & Segmented Gauges
         for (p in config.progressItems) {
-            val pct = if (p.source == "bt_battery") btInfo.battery else batteryPct
-            val ratio = (pct.coerceIn(0, 100)) / 100f
-            val cx = width * p.x
-            val cy = height * p.y
+            val pct = when (p.source) {
+                "bt_battery" -> if (btInfo.connected) btInfo.battery else p.fixedValue
+                "fixed" -> p.fixedValue
+                else -> batteryPct
+            }
+            val ratio = pct.coerceIn(0, 100) / 100f
+            val cx = w * p.x
+            val cy = h * p.y
 
-            if (p.style == "bar") {
-                val barW = width * p.w
-                val barH = height * p.h
-                val left = cx - barW / 2f
-                val top = cy - barH / 2f
-                val corner = barH / 2f
+            when (p.style) {
+                "segmented" -> {
+                    val boxW = w * p.w
+                    val boxH = h * p.h
+                    val left = cx - boxW / 2f
+                    val top = cy - boxH / 2f
+                    val outerRect = RectF(left, top, left + boxW, top + boxH)
+                    val outerRadius = (boxH * 0.24f).coerceAtLeast(16f)
 
-                val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = safeColor(p.trackColor, "#333333", p.alpha)
+                    if (p.frameColor.isNotBlank() && p.frameWidth > 0f) {
+                        val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            style = Paint.Style.STROKE
+                            strokeWidth = p.frameWidth
+                            color = safeColor(p.frameColor, "#333333", p.alpha)
+                        }
+                        canvas.drawRoundRect(outerRect, outerRadius, outerRadius, fp)
+                    }
+
+                    val inset = (p.frameWidth + 10f).coerceAtLeast(10f)
+                    val innerLeft = left + inset
+                    val innerTop = top + inset
+                    val innerW = (boxW - inset * 2f).coerceAtLeast(20f)
+                    val innerH = (boxH - inset * 2f).coerceAtLeast(20f)
+                    val gap = (innerW * 0.03f).coerceAtLeast(6f)
+                    val count = p.segments.coerceIn(2, 12)
+                    val segW = (innerW - gap * (count - 1)) / count
+                    val segR = (segW * 0.26f).coerceAtLeast(10f)
+                    val exactProgress = ratio * count
+
+                    for (i in 0 until count) {
+                        val sx = innerLeft + i * (segW + gap)
+                        val segRect = RectF(sx, innerTop, sx + segW, innerTop + innerH)
+                        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = safeColor(p.trackColor, "#222222", p.alpha)
+                        }
+                        canvas.drawRoundRect(segRect, segR, segR, tp)
+
+                        val segFill = (exactProgress - i).coerceIn(0f, 1f)
+                        if (segFill > 0.01f) {
+                            val fillTop = innerTop + innerH * (1f - segFill)
+                            val fillRect = RectF(sx, fillTop, sx + segW, innerTop + innerH)
+                            val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                val c1 = safeColor(p.fillColor, "#A855F7", p.alpha)
+                                if (p.fillColor2.isNotBlank()) {
+                                    val c2 = safeColor(p.fillColor2, p.fillColor, p.alpha)
+                                    shader = LinearGradient(sx, fillTop, sx, innerTop + innerH, c1, c2, Shader.TileMode.CLAMP)
+                                } else {
+                                    color = c1
+                                }
+                                if (p.glowRadius > 0f) {
+                                    setShadowLayer(p.glowRadius, 0f, 0f, c1)
+                                }
+                            }
+                            canvas.save()
+                            val segClip = Path().apply { addRoundRect(segRect, segR, segR, Path.Direction.CW) }
+                            canvas.clipPath(segClip)
+                            canvas.drawRoundRect(fillRect, segR, segR, fp)
+                            canvas.restore()
+                        }
+                    }
                 }
-                canvas.drawRoundRect(RectF(left, top, left + barW, top + barH), corner, corner, trackPaint)
+                "bar" -> {
+                    val barW = w * p.w
+                    val barH = h * p.h
+                    val left = cx - barW / 2f
+                    val top = cy - barH / 2f
+                    val corner = barH / 2f
 
-                val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = safeColor(p.fillColor, "#22C55E", p.alpha)
-                }
-                val fillW = (barW * ratio).coerceAtLeast(barH * 0.5f)
-                canvas.drawRoundRect(RectF(left, top, left + fillW, top + barH), corner, corner, fillPaint)
-            } else {
-                val rad = height * p.w * 0.5f
-                val oval = RectF(cx - rad, cy - rad, cx + rad, cy + rad)
+                    val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = safeColor(p.trackColor, "#333333", p.alpha)
+                    }
+                    canvas.drawRoundRect(RectF(left, top, left + barW, top + barH), corner, corner, trackPaint)
 
-                val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = p.strokeWidth
-                    color = safeColor(p.trackColor, "#333333", p.alpha)
+                    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        val c1 = safeColor(p.fillColor, "#22C55E", p.alpha)
+                        if (p.fillColor2.isNotBlank()) {
+                            val c2 = safeColor(p.fillColor2, p.fillColor, p.alpha)
+                            shader = LinearGradient(left, top, left + barW, top, c1, c2, Shader.TileMode.CLAMP)
+                        } else {
+                            color = c1
+                        }
+                    }
+                    val fillW = (barW * ratio).coerceAtLeast(barH * 0.5f)
+                    canvas.drawRoundRect(RectF(left, top, left + fillW, top + barH), corner, corner, fillPaint)
                 }
-                canvas.drawArc(oval, 0f, 360f, false, trackPaint)
+                else -> {
+                    val rad = minOf(w, h) * p.w * 0.5f
+                    val oval = RectF(cx - rad, cy - rad, cx + rad, cy + rad)
 
-                val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = p.strokeWidth
-                    strokeCap = Paint.Cap.ROUND
-                    color = safeColor(p.fillColor, "#22C55E", p.alpha)
+                    val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = p.strokeWidth
+                        color = safeColor(p.trackColor, "#333333", p.alpha)
+                    }
+                    canvas.drawArc(oval, 0f, 360f, false, trackPaint)
+
+                    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = p.strokeWidth
+                        strokeCap = Paint.Cap.ROUND
+                        color = safeColor(p.fillColor, "#22C55E", p.alpha)
+                        if (p.glowRadius > 0f) {
+                            setShadowLayer(p.glowRadius, 0f, 0f, color)
+                        }
+                    }
+                    canvas.drawArc(oval, -90f, 360f * ratio, false, fillPaint)
                 }
-                canvas.drawArc(oval, -90f, 360f * ratio, false, fillPaint)
             }
         }
 
-        // 4. Quick Control Tiles
+        // 4. Universal SVG Vector Layers (Custom Icons + Dynamic Liquid Fill)
+        for (v in config.vectors) {
+            val vw = w * v.w
+            val vh = h * v.h
+            val dst = RectF(w * v.x - vw / 2f, h * v.y - vh / 2f, w * v.x + vw / 2f, h * v.y + vh / 2f)
+            val path = SvgPathParser.parseToRect(v.path, dst)
+
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                val c1 = safeColor(v.fillColor, "#FFFFFF", v.alpha)
+                if (v.fillColor2.isNotBlank()) {
+                    val c2 = safeColor(v.fillColor2, v.fillColor, v.alpha)
+                    shader = LinearGradient(dst.left, dst.top, dst.left, dst.bottom, c1, c2, Shader.TileMode.CLAMP)
+                } else {
+                    color = c1
+                }
+                if (v.glowRadius > 0f) {
+                    setShadowLayer(v.glowRadius, 0f, 0f, safeColor(v.glowColor.ifBlank { v.fillColor }, v.fillColor, 255))
+                }
+            }
+
+            if (v.fillSource != "none") {
+                // Draw unfilled silhouette first
+                if (v.trackColor.isNotBlank()) {
+                    val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = safeColor(v.trackColor, "#333333", v.alpha)
+                    }
+                    canvas.drawPath(path, tp)
+                }
+                val pct = if (v.fillSource == "bt_battery") btInfo.battery else batteryPct
+                val ratio = pct.coerceIn(0, 100) / 100f
+
+                canvas.save()
+                canvas.clipPath(path)
+                if (v.fillDir == "left") {
+                    canvas.drawRect(dst.left, dst.top, dst.left + dst.width() * ratio, dst.bottom, fillPaint)
+                } else {
+                    val fillY = dst.bottom - dst.height() * ratio
+                    if (v.wave) {
+                        val wavePath = Path()
+                        val amp = (dst.height() * 0.032f).coerceIn(4f, 18f)
+                        wavePath.moveTo(dst.left - 10f, dst.bottom + 10f)
+                        wavePath.lineTo(dst.left - 10f, fillY)
+                        val steps = 28
+                        for (i in 0..steps) {
+                            val t = i.toFloat() / steps
+                            val px = dst.left + t * dst.width()
+                            val py = fillY + (sin(t * 2.0 * PI) * amp).toFloat()
+                            wavePath.lineTo(px, py)
+                        }
+                        wavePath.lineTo(dst.right + 10f, dst.bottom + 10f)
+                        wavePath.close()
+                        canvas.drawPath(wavePath, fillPaint)
+                    } else {
+                        canvas.drawRect(dst.left, fillY, dst.right, dst.bottom, fillPaint)
+                    }
+                }
+                canvas.restore()
+            } else {
+                canvas.drawPath(path, fillPaint)
+            }
+
+            if (v.strokeColor.isNotBlank() && v.strokeWidth > 0f) {
+                val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = v.strokeWidth
+                    strokeJoin = Paint.Join.ROUND
+                    color = safeColor(v.strokeColor, "#FFFFFF", v.alpha)
+                }
+                canvas.drawPath(path, sp)
+            }
+        }
+
+        // 5. Quick Control Tiles
         for (c in config.controls) {
-            val cx = width * c.x
-            val cy = height * c.y
-            val halfW = width * c.w * 0.5f
-            val halfH = height * c.h * 0.5f
+            val cx = w * c.x
+            val cy = h * c.y
+            val halfW = w * c.w * 0.5f
+            val halfH = h * c.h * 0.5f
             val tileRect = RectF(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
 
             val active = isControlActive(context, c.action)
@@ -792,11 +1151,11 @@ object WidgetRenderer {
             canvas.drawText(c.label, cx, cy + halfH * 0.62f, labelPaint)
         }
 
-        // 5. Analog / Non-Text Clock
+        // 6. Analog / Non-Text Clock
         config.analogClock?.takeIf { it.enabled }?.let { ac ->
-            val cx = width * ac.cx
-            val cy = height * ac.cy
-            val rad = height * ac.radius
+            val cx = w * ac.cx
+            val cy = h * ac.cy
+            val rad = minOf(w, h) * ac.radius
 
             if (ac.dialAlpha > 0) {
                 val dialPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -865,7 +1224,7 @@ object WidgetRenderer {
             canvas.drawCircle(cx, cy, rad * 0.065f, dotPaint)
         }
 
-        // 6. Universal Typography Elements
+        // 7. Universal Typography Elements (Supports Multiline + Heavy Styles)
         val now = Date()
         for (el in config.elements) {
             val content = when (el.type) {
@@ -883,11 +1242,17 @@ object WidgetRenderer {
                     if (el.text.contains("%d")) String.format(el.text, batteryPct)
                     else "$batteryPct%"
                 }
-                "battery_status" -> if (isCharging) "⚡ Charging" else "Battery"
+                "battery_status" -> if (isCharging) "Charging" else "Charged"
+                "charge_eta" -> {
+                    val hrs = (((100 - batteryPct).coerceAtLeast(5)) / 40.0)
+                    val formatted = String.format(Locale.getDefault(), "%.1f", hrs)
+                    if (el.text.contains("%s")) String.format(el.text, formatted)
+                    else "~ $formatted hours"
+                }
                 "bt_name" -> btInfo.name
                 "bt_battery" -> {
                     if (el.text.contains("%d")) String.format(el.text, btInfo.battery)
-                    else "🎧 ${btInfo.battery}%"
+                    else "${btInfo.battery}%"
                 }
                 else -> el.text
             }
@@ -895,7 +1260,7 @@ object WidgetRenderer {
 
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = safeColor(el.color, "#FFFFFF", el.alpha)
-                textSize = height * el.size
+                textSize = h * el.size
                 typeface = FontDownloader.loadTypeface(context, el.fontName, el.fontWeight, config.fontStyle)
                 isFakeBoldText = el.bold
                 letterSpacing = el.letterSpacing
@@ -910,14 +1275,17 @@ object WidgetRenderer {
                 }
             }
 
-            val tx = width * el.x
-            val ty = (height * el.y) - ((paint.descent() + paint.ascent()) / 2f)
+            val lines = content.split("\n")
+            val lineHeight = paint.textSize * 1.2f
+            val totalH = lineHeight * (lines.size - 1)
+            val tx = w * el.x
+            val baseCenterY = (h * el.y) - (totalH / 2f) - ((paint.descent() + paint.ascent()) / 2f)
 
             if (el.color2.isNotBlank()) {
                 val c1 = safeColor(el.color, "#FFFFFF", el.alpha)
                 val c2 = safeColor(el.color2, el.color, el.alpha)
                 paint.shader = LinearGradient(
-                    tx, ty + paint.ascent(), tx, ty + paint.descent(),
+                    tx, baseCenterY + paint.ascent(), tx, baseCenterY + totalH + paint.descent(),
                     c1, c2, Shader.TileMode.CLAMP
                 )
             }
@@ -933,10 +1301,10 @@ object WidgetRenderer {
             }
 
             canvas.save()
-            if (el.rotation != 0f) canvas.rotate(el.rotation, tx, ty)
+            if (el.rotation != 0f) canvas.rotate(el.rotation, tx, h * el.y)
 
-            if (el.strokeWidth > 0f) {
-                val strokePaint = Paint(paint).apply {
+            val strokePaint = if (el.strokeWidth > 0f) {
+                Paint(paint).apply {
                     style = Paint.Style.STROKE
                     strokeJoin = Paint.Join.ROUND
                     strokeWidth = el.strokeWidth * 2f
@@ -945,15 +1313,19 @@ object WidgetRenderer {
                     xfermode = null
                     clearShadowLayer()
                 }
-                canvas.drawText(content, tx, ty, strokePaint)
+            } else null
+
+            for ((lineIdx, line) in lines.withIndex()) {
+                val ly = baseCenterY + lineIdx * lineHeight
+                if (strokePaint != null) canvas.drawText(line, tx, ly, strokePaint)
+                canvas.drawText(line, tx, ly, paint)
             }
-            canvas.drawText(content, tx, ty, paint)
             canvas.restore()
         }
 
         canvas.restore()
 
-        // 7. Outer Border
+        // 8. Outer Border
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = if (config.stylePreset == "neon") 6f else 3f
