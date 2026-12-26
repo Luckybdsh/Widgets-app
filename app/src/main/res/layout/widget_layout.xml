@@ -18,15 +18,51 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <!-- Live Digital Clocks (one per font family) -->
+        <!-- Top Status Pill (Emoji + Date + Battery) -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:layout_marginBottom="4dp">
+
+            <TextView
+                android:id="@+id/widgetMetaLeft"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textSize="12sp"
+                android:alpha="0.85" />
+
+            <TextClock
+                android:id="@+id/widgetDate"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
+                android:format12Hour="EEE, MMM d"
+                android:format24Hour="EEE, MMM d"
+                android:textAllCaps="true"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:alpha="0.85" />
+
+            <TextView
+                android:id="@+id/widgetBattery"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textSize="11sp"
+                android:alpha="0.85" />
+        </LinearLayout>
+
+        <!-- Live Digital Clocks -->
         <TextClock
             android:id="@+id/clockModern"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-medium"
-            android:format12Hour="hh:mm a"
+            android:format12Hour="hh:mm"
             android:format24Hour="HH:mm"
-            android:textSize="34sp"
+            android:textSize="40sp"
             android:visibility="gone" />
 
         <TextClock
@@ -36,7 +72,7 @@
             android:fontFamily="cursive"
             android:format12Hour="hh:mm a"
             android:format24Hour="HH:mm"
-            android:textSize="38sp"
+            android:textSize="44sp"
             android:visibility="gone" />
 
         <TextClock
@@ -44,9 +80,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="monospace"
-            android:format12Hour="hh:mm a"
+            android:format12Hour="hh:mm"
             android:format24Hour="HH:mm"
-            android:textSize="32sp"
+            android:textSize="38sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
@@ -55,18 +91,18 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="serif"
-            android:format12Hour="hh:mm a"
+            android:format12Hour="hh:mm"
             android:format24Hour="HH:mm"
-            android:textSize="34sp"
+            android:textSize="40sp"
             android:visibility="gone" />
 
-        <!-- Titles (one per font family) -->
+        <!-- Titles -->
         <TextView
             android:id="@+id/titleModern"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-medium"
-            android:textSize="18sp"
+            android:textSize="20sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
@@ -75,7 +111,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="cursive"
-            android:textSize="22sp"
+            android:textSize="26sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
@@ -84,7 +120,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="monospace"
-            android:textSize="17sp"
+            android:textSize="18sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
@@ -93,11 +129,11 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="serif"
-            android:textSize="18sp"
+            android:textSize="20sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
-        <!-- Body Text (one per font family) -->
+        <!-- Body Text -->
         <TextView
             android:id="@+id/bodyModern"
             android:layout_width="wrap_content"
@@ -105,7 +141,8 @@
             android:layout_marginTop="4dp"
             android:fontFamily="sans-serif"
             android:gravity="center"
-            android:textSize="14sp"
+            android:textSize="13sp"
+            android:alpha="0.9"
             android:visibility="gone" />
 
         <TextView
@@ -115,7 +152,7 @@
             android:layout_marginTop="4dp"
             android:fontFamily="cursive"
             android:gravity="center"
-            android:textSize="18sp"
+            android:textSize="19sp"
             android:visibility="gone" />
 
         <TextView
@@ -125,7 +162,7 @@
             android:layout_marginTop="4dp"
             android:fontFamily="monospace"
             android:gravity="center"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:visibility="gone" />
 
         <TextView
