@@ -2,7 +2,11 @@ package com.widgets.app
 
 import android.Manifest
 import android.appwidget.AppWidgetManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -209,18 +213,47 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        val libTitle = TextView(this).apply {
-            text = "📚 My Widget Library"
-            setTextColor(Color.WHITE)
-            textSize = 22f
-            setTypeface(null, Typeface.BOLD)
+        // Library Header Row (Title + Import UID Button)
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
         }
 
-        val libSub = TextView(this).apply {
-            text = "Tap a widget to edit, or tap + to place on your Home Screen."
-            setTextColor(Color.parseColor("#9CA3AF"))
+        val libTitle = TextView(this).apply {
+            text = "📚 Widget Library"
+            setTextColor(Color.WHITE)
+            textSize = 21f
+            setTypeface(null, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val btnImportUid = TextView(this).apply {
+            text = "📥 Import ID"
+            setTextColor(Color.WHITE)
             textSize = 13f
-            setPadding(0, dp(4), 0, dp(16))
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#2563EB"))
+            }
+            setOnClickListener { openImportUidDialog() }
+        }
+
+        headerRow.addView(libTitle)
+        headerRow.addView(btnImportUid)
+
+        val libSub = TextView(this).apply {
+            text = "Tap to edit, + to place on Home Screen, or ⤴ to share UID."
+            setTextColor(Color.parseColor("#9CA3AF"))
+            textSize = 12f
+            setPadding(0, dp(6), 0, dp(16))
         }
 
         libraryContainer = LinearLayout(this).apply {
@@ -231,7 +264,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        libInner.addView(libTitle)
+        libInner.addView(headerRow)
         libInner.addView(libSub)
         libInner.addView(libraryContainer)
         libraryTabView.addView(libInner)
@@ -263,6 +296,139 @@ class MainActivity : AppCompatActivity() {
         root.addView(bottomBar)
 
         setContentView(root)
+    }
+
+    private fun shareWidgetAsUid(item: WidgetConfig) {
+        Toast.makeText(this, "Generating Widget UID...", Toast.LENGTH_SHORT).show()
+        val payloadJson = WidgetPrefs.toJson(item.copy(bgPhotoPath = "")).toString()
+
+        thread {
+            try {
+                val url = URL("https://paste.rs/")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "text/plain; charset=utf-8")
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    doOutput = true
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(payloadJson) }
+
+                val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+                val resp = stream.bufferedReader().readText().trim()
+                if (conn.responseCode !in 200..299 || resp.isBlank()) {
+                    throw Exception("Server error (${conn.responseCode})")
+                }
+
+                val shortCode = resp.substringAfterLast("/").trim()
+                val widgetUid = "WGT-$shortCode"
+
+                runOnUiThread {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Widget UID", widgetUid))
+
+                    AlertDialog.Builder(this)
+                        .setTitle("Widget UID Ready")
+                        .setMessage("Your Widget ID has been copied to clipboard:\n\n$widgetUid\n\nAnyone can paste this ID in Library → Import ID.")
+                        .setPositiveButton("Share") { _, _ ->
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "Import my custom widget using UID: $widgetUid")
+                            }
+                            startActivity(Intent.createChooser(shareIntent, "Share Widget UID"))
+                        }
+                        .setNegativeButton("Done", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Share failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun openImportUidDialog() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(8))
+        }
+
+        val input = EditText(this).apply {
+            hint = "Paste Widget UID (e.g. WGT-x9k2a)"
+            isSingleLine = true
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#9CA3AF"))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#18181B"))
+                setStroke(dp(1), Color.parseColor("#3F3F46"))
+            }
+        }
+        container.addView(input)
+
+        AlertDialog.Builder(this)
+            .setTitle("📥 Import Widget by UID")
+            .setView(container)
+            .setPositiveButton("Import") { _, _ ->
+                val rawUid = input.text.toString().trim()
+                if (rawUid.isNotEmpty()) {
+                    importWidgetFromUid(rawUid)
+                } else {
+                    Toast.makeText(this, "Enter a Widget UID first.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun importWidgetFromUid(rawUid: String) {
+        val cleanId = rawUid
+            .substringAfterLast("/")
+            .replace("WGT-", "", ignoreCase = true)
+            .trim()
+
+        if (cleanId.isBlank()) {
+            Toast.makeText(this, "Invalid Widget UID.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        Toast.makeText(this, "Importing $rawUid...", Toast.LENGTH_SHORT).show()
+
+        thread {
+            try {
+                val url = URL("https://paste.rs/$cleanId")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
+                if (conn.responseCode !in 200..299) {
+                    throw Exception("Widget UID not found (${conn.responseCode})")
+                }
+                val body = conn.inputStream.bufferedReader().readText().trim()
+                val imported = WidgetPrefs.fromJson(JSONObject(body)).copy(
+                    id = UUID.randomUUID().toString(),
+                    bgPhotoPath = ""
+                )
+
+                runOnUiThread {
+                    pushUndoState()
+                    activeConfig = imported
+                    WidgetPrefs.save(this, activeConfig)
+                    WidgetPrefs.addToLibrary(this, activeConfig)
+                    updateActivePreview()
+                    refreshLibraryUI()
+                    Toast.makeText(this, "Widget imported to Library!", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Import Error: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     private fun makeNavTab(label: String, onClick: () -> Unit): TextView {
@@ -357,7 +523,7 @@ class MainActivity : AppCompatActivity() {
         )
         wrapper.addView(activeWidgetPreview)
 
-        // Undo button (↶) top-left (hidden until there's an edit to undo)
+        // Undo button (↶) top-left
         val btnUndo = makeActionBadge(
             symbol = "↶",
             bgColorHex = "#D918181B",
@@ -618,7 +784,7 @@ class MainActivity : AppCompatActivity() {
 
         if (library.isEmpty()) {
             val emptyTv = TextView(this).apply {
-                text = "Your library is empty.\nGo to Home and tap + on any widget preview to save it here."
+                text = "Your library is empty.\nGo to Home and tap + on any widget preview, or tap Import ID above."
                 setTextColor(Color.parseColor("#9CA3AF"))
                 textSize = 14f
                 gravity = Gravity.CENTER
@@ -685,6 +851,23 @@ class MainActivity : AppCompatActivity() {
         card.addView(img)
         HtmlWidgetRenderer.renderToBitmap(this, item) { bmp -> img.setImageBitmap(bmp) }
 
+        // Share UID button (bottom-left)
+        val btnShare = makeActionBadge(
+            symbol = "⤴",
+            bgColorHex = "#CC2563EB",
+            textColorHex = "#FFFFFF",
+            strokeColorHex = "#55FFFFFF",
+            sizeDp = 30,
+            textSp = 15f
+        ).apply {
+            val lp = FrameLayout.LayoutParams(dp(30), dp(30), Gravity.BOTTOM or Gravity.START)
+            lp.setMargins(dp(4), 0, 0, dp(4))
+            layoutParams = lp
+            setOnClickListener { shareWidgetAsUid(item) }
+        }
+        card.addView(btnShare)
+
+        // Pin to Home Screen button (bottom-right)
         val btnPin = makeActionBadge(
             symbol = "+",
             bgColorHex = "#10B981",
@@ -700,6 +883,7 @@ class MainActivity : AppCompatActivity() {
         }
         card.addView(btnPin)
 
+        // Delete button (top-right)
         val btnDelete = makeActionBadge(
             symbol = "✕",
             bgColorHex = "#CC18181B",
@@ -753,7 +937,6 @@ class MainActivity : AppCompatActivity() {
         val seekRadius = view.findViewById<SeekBar>(R.id.editSeekRadius)
         val btnDone = view.findViewById<Button>(R.id.btnEditDone)
 
-        // Add Custom Background Photo buttons programmatically into the editor sheet
         val sheetContainer = (btnDone.parent as? LinearLayout)
         if (sheetContainer != null) {
             val doneIdx = sheetContainer.indexOfChild(btnDone)
