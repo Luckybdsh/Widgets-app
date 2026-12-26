@@ -2,13 +2,19 @@ package com.widgets.app
 
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Bundle
+import android.util.Base64
 import android.view.View
 import android.widget.*
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
@@ -20,11 +26,19 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnEditPencil: TextView
     private lateinit var etPrompt: EditText
     private lateinit var btnGenerate: Button
+    private lateinit var btnClonePhoto: Button
     private lateinit var tvGalleryLabel: TextView
     private lateinit var galleryContainer: LinearLayout
     private lateinit var btnSave: Button
 
     private var activeConfig: WidgetConfig = WidgetConfig()
+
+    // Photo picker launcher
+    private val pickImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            cloneWidgetFromPhoto(uri)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,6 +48,7 @@ class MainActivity : AppCompatActivity() {
         btnEditPencil = findViewById(R.id.btnEditPencil)
         etPrompt = findViewById(R.id.etPrompt)
         btnGenerate = findViewById(R.id.btnGenerate)
+        btnClonePhoto = findViewById(R.id.btnClonePhoto)
         tvGalleryLabel = findViewById(R.id.tvGalleryLabel)
         galleryContainer = findViewById(R.id.galleryContainer)
         btnSave = findViewById(R.id.btnSave)
@@ -43,6 +58,7 @@ class MainActivity : AppCompatActivity() {
 
         btnEditPencil.setOnClickListener { openEditorSheet() }
         btnGenerate.setOnClickListener { generate3DesignsWithAI() }
+        btnClonePhoto.setOnClickListener { pickImageLauncher.launch("image/*") }
 
         btnSave.setOnClickListener {
             WidgetPrefs.save(this, activeConfig)
@@ -50,7 +66,6 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Applied! Check your Home Screen.", Toast.LENGTH_SHORT).show()
         }
 
-        // If user tapped the ✏️ pencil directly on the Home Screen widget
         if (intent?.getBooleanExtra("open_editor", false) == true) {
             openEditorSheet()
         }
@@ -158,6 +173,138 @@ class MainActivity : AppCompatActivity() {
         val ids = manager.getAppWidgetIds(ComponentName(this, CustomWidgetProvider::class.java))
         for (id in ids) {
             CustomWidgetProvider.updateAppWidget(this, manager, id)
+        }
+    }
+
+    private fun uriToBase64Jpeg(uri: Uri): String {
+        val input = contentResolver.openInputStream(uri) ?: throw Exception("Cannot read image")
+        val original = BitmapFactory.decodeStream(input)
+        input.close()
+
+        val maxDim = 800
+        val scale = minOf(maxDim.toFloat() / original.width, maxDim.toFloat() / original.height, 1f)
+        val resized = Bitmap.createScaledBitmap(
+            original,
+            (original.width * scale).toInt().coerceAtLeast(1),
+            (original.height * scale).toInt().coerceAtLeast(1),
+            true
+        )
+
+        val out = ByteArrayOutputStream()
+        resized.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+
+    private fun cloneWidgetFromPhoto(uri: Uri) {
+        val apiKey = BuildConfig.GEMINI_API_KEY.trim()
+        if (apiKey.isEmpty()) {
+            Toast.makeText(this, "API key missing in GitHub Secrets.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        btnClonePhoto.isEnabled = false
+        btnClonePhoto.text = "📷 Analyzing Photo..."
+
+        thread {
+            try {
+                val base64Image = uriToBase64Jpeg(uri)
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    doOutput = true
+                }
+
+                val instruction = """
+                    Look closely at this widget photo and recreate it as closely as possible as a working Android widget.
+                    Match the exact colors, gradient, border/glow style, corner roundness, font vibe, and content.
+                    Return ONLY a raw JSON object (no markdown, no code fences) with these exact keys:
+                    "widgetType": "clock" (if the photo shows a clock/time) or "text",
+                    "fontStyle": closest match from "modern", "handwriting", "digital", or "serif",
+                    "stylePreset": closest match from "orb", "neon", "glass", or "minimal",
+                    "emoji": 1 matching emoji if the widget has an icon/symbol, else "",
+                    "title": exact short heading from the photo (empty "" if widgetType is "clock"),
+                    "body": exact short subtitle/quote from the photo (or "" if none),
+                    "bgColor": exact primary background hex color from the photo,
+                    "bgColor2": exact secondary gradient hex color from the photo (same as bgColor if solid),
+                    "borderColor": exact border/accent/glow hex color from the photo,
+                    "textColor": exact text hex color from the photo,
+                    "showDate": true if the photo shows a date/day, else false,
+                    "showBattery": true if the photo shows battery %, else false,
+                    "alpha": integer 150-255 matching transparency,
+                    "radius": integer 0-80 matching corner roundness.
+                """.trimIndent()
+
+                val parts = JSONArray()
+                    .put(
+                        JSONObject().put(
+                            "inline_data",
+                            JSONObject()
+                                .put("mime_type", "image/jpeg")
+                                .put("data", base64Image)
+                        )
+                    )
+                    .put(JSONObject().put("text", instruction))
+
+                val payload = JSONObject().put(
+                    "contents",
+                    JSONArray().put(JSONObject().put("parts", parts))
+                )
+
+                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+
+                val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+                val responseText = stream.bufferedReader().readText()
+
+                if (conn.responseCode !in 200..299) {
+                    throw Exception("HTTP ${conn.responseCode}: $responseText")
+                }
+
+                val rawText = JSONObject(responseText)
+                    .getJSONArray("candidates")
+                    .getJSONObject(0)
+                    .getJSONObject("content")
+                    .getJSONArray("parts")
+                    .getJSONObject(0)
+                    .getString("text")
+                    .replace("```json", "")
+                    .replace("```", "")
+                    .trim()
+
+                val obj = JSONObject(rawText)
+                val cloned = WidgetConfig(
+                    widgetType = obj.optString("widgetType", "clock"),
+                    fontStyle = obj.optString("fontStyle", "modern"),
+                    stylePreset = obj.optString("stylePreset", "minimal"),
+                    emoji = obj.optString("emoji", ""),
+                    title = obj.optString("title", ""),
+                    body = obj.optString("body", ""),
+                    bgColor = obj.optString("bgColor", "#1A103C"),
+                    bgColor2 = obj.optString("bgColor2", "#1A103C"),
+                    borderColor = obj.optString("borderColor", "#FFFFFF"),
+                    textColor = obj.optString("textColor", "#FFFFFF"),
+                    showDate = obj.optBoolean("showDate", false),
+                    showBattery = obj.optBoolean("showBattery", false),
+                    alpha = obj.optInt("alpha", 235).coerceIn(0, 255),
+                    radius = obj.optInt("radius", 36).coerceIn(0, 80)
+                )
+
+                runOnUiThread {
+                    activeConfig = cloned
+                    updateActivePreview()
+                    WidgetPrefs.save(this, activeConfig)
+                    refreshHomeScreenWidgets()
+                    btnClonePhoto.isEnabled = true
+                    btnClonePhoto.text = "📷 Clone Widget from Photo"
+                    Toast.makeText(this, "Cloned & applied to your Home Screen!", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Clone Error: ${e.message}", Toast.LENGTH_LONG).show()
+                    btnClonePhoto.isEnabled = true
+                    btnClonePhoto.text = "📷 Clone Widget from Photo"
+                }
+            }
         }
     }
 
