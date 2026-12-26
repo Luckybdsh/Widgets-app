@@ -11,6 +11,7 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.widget.RemoteViews
@@ -40,6 +41,19 @@ class CustomWidgetProvider : AppWidgetProvider() {
             }
         }
         scheduleNextMinuteTick(context)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val pendingResult = goAsync()
+        updateAppWidget(context, appWidgetManager, appWidgetId) {
+            pendingResult.finish()
+        }
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
@@ -112,13 +126,13 @@ class CustomWidgetProvider : AppWidgetProvider() {
             val explicit = config.quickAction.trim().lowercase()
             if (explicit.isNotBlank()) return explicit
 
-            // Auto-detect widget type for existing or untagged widgets
             val html = config.html.lowercase()
             return when {
                 html.contains("{{bt_name}}") || html.contains("{{bt_battery}}") || html.contains("earbud") || html.contains("airpod") -> "bluetooth"
                 html.contains("{{battery}}") || html.contains("{{charge_eta}}") || html.contains("charged") -> "battery"
+                html.contains("{{ram_") || html.contains("{{storage_") -> "settings"
                 html.contains("weather") || html.contains("°c") || html.contains("°f") || html.contains("forecast") -> "weather"
-                html.contains("{{time}}") || html.contains("{{time_24}}") || html.contains("{{hour_deg}}") || html.contains("{{hour}}") -> "clock"
+                html.contains("{{time}}") || html.contains("{{time_24}}") || html.contains("{{hour_deg}}") || html.contains("{{hour}}") || html.contains("{{next_alarm}}") -> "clock"
                 html.contains("{{date}}") || html.contains("{{day}}") -> "calendar"
                 else -> ""
             }
@@ -161,6 +175,18 @@ class CustomWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private fun computeDynamicSize(appWidgetManager: AppWidgetManager, appWidgetId: Int): Pair<Int, Int> {
+            val opts = appWidgetManager.getAppWidgetOptions(appWidgetId)
+            val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+            val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            if (minW <= 0 || minH <= 0) return Pair(0, 0)
+
+            // Scale dp cleanly to high-res pixel box while staying within binder limits
+            val maxDim = 760f
+            val scale = minOf(maxDim / maxOf(minW, minH), 2.5f)
+            return Pair((minW * scale).toInt(), (minH * scale).toInt())
+        }
+
         fun updateAppWidget(
             context: Context,
             appWidgetManager: AppWidgetManager,
@@ -168,7 +194,9 @@ class CustomWidgetProvider : AppWidgetProvider() {
             onDone: () -> Unit = {}
         ) {
             val config = WidgetPrefs.loadForWidgetId(context, appWidgetId)
-            HtmlWidgetRenderer.renderToBitmap(context, config) { rendered ->
+            val (dynW, dynH) = computeDynamicSize(appWidgetManager, appWidgetId)
+
+            HtmlWidgetRenderer.renderToBitmap(context, config, dynW, dynH) { rendered ->
                 val views = RemoteViews(context.packageName, R.layout.widget_layout)
                 views.setImageViewBitmap(R.id.widgetCanvasImage, rendered)
 
