@@ -213,7 +213,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // Library Header Row (Title + Import UID Button)
+        // Library Header Row (Title + Backup + Import)
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -224,20 +224,40 @@ class MainActivity : AppCompatActivity() {
         }
 
         val libTitle = TextView(this).apply {
-            text = "📚 Widget Library"
+            text = "📚 Library"
             setTextColor(Color.WHITE)
             textSize = 21f
             setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
-        val btnImportUid = TextView(this).apply {
-            text = "📥 Import ID"
+        val btnBackupLib = TextView(this).apply {
+            text = "☁️ Backup"
             setTextColor(Color.WHITE)
-            textSize = 13f
+            textSize = 12f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#27272A"))
+                setStroke(dp(1), Color.parseColor("#3F3F46"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, dp(8), 0) }
+            setOnClickListener { backupLibraryAsUid() }
+        }
+
+        val btnImportUid = TextView(this).apply {
+            text = "📥 Import"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
@@ -247,6 +267,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         headerRow.addView(libTitle)
+        headerRow.addView(btnBackupLib)
         headerRow.addView(btnImportUid)
 
         val libSub = TextView(this).apply {
@@ -298,6 +319,70 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
     }
 
+    private fun backupLibraryAsUid() {
+        val library = WidgetPrefs.loadLibrary(this)
+        if (library.isEmpty()) {
+            Toast.makeText(this, "Your library is empty! Save some widgets first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        Toast.makeText(this, "Backing up ${library.size} widget(s)...", Toast.LENGTH_SHORT).show()
+
+        val widgetsArr = JSONArray()
+        for (item in library) {
+            widgetsArr.put(WidgetPrefs.toJson(item.copy(bgPhotoPath = "")))
+        }
+        val bundleJson = JSONObject().apply {
+            put("type", "library_backup")
+            put("widgets", widgetsArr)
+        }.toString()
+
+        thread {
+            try {
+                val url = URL("https://paste.rs/")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "text/plain; charset=utf-8")
+                    connectTimeout = 10000
+                    readTimeout = 10000
+                    doOutput = true
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(bundleJson) }
+
+                val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+                val resp = stream.bufferedReader().readText().trim()
+                if (conn.responseCode !in 200..299 || resp.isBlank()) {
+                    throw Exception("Server error (${conn.responseCode})")
+                }
+
+                val shortCode = resp.substringAfterLast("/").trim()
+                val backupUid = "LIB-$shortCode"
+
+                runOnUiThread {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Library Backup UID", backupUid))
+
+                    AlertDialog.Builder(this)
+                        .setTitle("☁️ Library Backup Ready")
+                        .setMessage("Backed up ${library.size} widget(s)!\n\nYour Master Backup ID (copied to clipboard):\n\n$backupUid\n\nPaste this ID in Library → Import on any phone to restore all widgets.")
+                        .setPositiveButton("Share") { _, _ ->
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "My Widgets Library Backup ID: $backupUid")
+                            }
+                            startActivity(Intent.createChooser(shareIntent, "Share Backup ID"))
+                        }
+                        .setNegativeButton("Done", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Backup failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     private fun shareWidgetAsUid(item: WidgetConfig) {
         Toast.makeText(this, "Generating Widget UID...", Toast.LENGTH_SHORT).show()
         val payloadJson = WidgetPrefs.toJson(item.copy(bgPhotoPath = "")).toString()
@@ -329,7 +414,7 @@ class MainActivity : AppCompatActivity() {
 
                     AlertDialog.Builder(this)
                         .setTitle("Widget UID Ready")
-                        .setMessage("Your Widget ID has been copied to clipboard:\n\n$widgetUid\n\nAnyone can paste this ID in Library → Import ID.")
+                        .setMessage("Your Widget ID has been copied to clipboard:\n\n$widgetUid\n\nAnyone can paste this ID in Library → Import.")
                         .setPositiveButton("Share") { _, _ ->
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -355,7 +440,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val input = EditText(this).apply {
-            hint = "Paste Widget UID (e.g. WGT-x9k2a)"
+            hint = "Paste WGT-... or LIB-... ID"
             isSingleLine = true
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#9CA3AF"))
@@ -370,28 +455,29 @@ class MainActivity : AppCompatActivity() {
         container.addView(input)
 
         AlertDialog.Builder(this)
-            .setTitle("📥 Import Widget by UID")
+            .setTitle("📥 Import Widget or Backup")
             .setView(container)
             .setPositiveButton("Import") { _, _ ->
                 val rawUid = input.text.toString().trim()
                 if (rawUid.isNotEmpty()) {
-                    importWidgetFromUid(rawUid)
+                    importWidgetOrBackupFromUid(rawUid)
                 } else {
-                    Toast.makeText(this, "Enter a Widget UID first.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Enter a Widget or Backup ID first.", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun importWidgetFromUid(rawUid: String) {
+    private fun importWidgetOrBackupFromUid(rawUid: String) {
         val cleanId = rawUid
             .substringAfterLast("/")
             .replace("WGT-", "", ignoreCase = true)
+            .replace("LIB-", "", ignoreCase = true)
             .trim()
 
         if (cleanId.isBlank()) {
-            Toast.makeText(this, "Invalid Widget UID.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Invalid ID.", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -402,26 +488,52 @@ class MainActivity : AppCompatActivity() {
                 val url = URL("https://paste.rs/$cleanId")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
-                    connectTimeout = 8000
-                    readTimeout = 8000
+                    connectTimeout = 10000
+                    readTimeout = 10000
                 }
                 if (conn.responseCode !in 200..299) {
-                    throw Exception("Widget UID not found (${conn.responseCode})")
+                    throw Exception("ID not found (${conn.responseCode})")
                 }
                 val body = conn.inputStream.bufferedReader().readText().trim()
-                val imported = WidgetPrefs.fromJson(JSONObject(body)).copy(
-                    id = UUID.randomUUID().toString(),
-                    bgPhotoPath = ""
-                )
+                val obj = JSONObject(body)
 
-                runOnUiThread {
-                    pushUndoState()
-                    activeConfig = imported
-                    WidgetPrefs.save(this, activeConfig)
-                    WidgetPrefs.addToLibrary(this, activeConfig)
-                    updateActivePreview()
-                    refreshLibraryUI()
-                    Toast.makeText(this, "Widget imported to Library!", Toast.LENGTH_SHORT).show()
+                if (obj.optString("type") == "library_backup" || obj.has("widgets")) {
+                    val arr = obj.getJSONArray("widgets")
+                    val restored = mutableListOf<WidgetConfig>()
+                    for (i in 0 until arr.length()) {
+                        val cfg = WidgetPrefs.fromJson(arr.getJSONObject(i)).copy(
+                            id = UUID.randomUUID().toString(),
+                            bgPhotoPath = ""
+                        )
+                        restored.add(cfg)
+                    }
+                    runOnUiThread {
+                        for (cfg in restored.reversed()) {
+                            WidgetPrefs.addToLibrary(this, cfg)
+                        }
+                        if (restored.isNotEmpty()) {
+                            pushUndoState()
+                            activeConfig = restored[0]
+                            WidgetPrefs.save(this, activeConfig)
+                            updateActivePreview()
+                        }
+                        refreshLibraryUI()
+                        Toast.makeText(this, "Restored ${restored.size} widget(s) to Library!", Toast.LENGTH_LONG).show()
+                    }
+                } else {
+                    val imported = WidgetPrefs.fromJson(obj).copy(
+                        id = UUID.randomUUID().toString(),
+                        bgPhotoPath = ""
+                    )
+                    runOnUiThread {
+                        pushUndoState()
+                        activeConfig = imported
+                        WidgetPrefs.save(this, activeConfig)
+                        WidgetPrefs.addToLibrary(this, activeConfig)
+                        updateActivePreview()
+                        refreshLibraryUI()
+                        Toast.makeText(this, "Widget imported to Library!", Toast.LENGTH_SHORT).show()
+                    }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -784,7 +896,7 @@ class MainActivity : AppCompatActivity() {
 
         if (library.isEmpty()) {
             val emptyTv = TextView(this).apply {
-                text = "Your library is empty.\nGo to Home and tap + on any widget preview, or tap Import ID above."
+                text = "Your library is empty.\nGo to Home and tap + on any widget preview, or tap Import above."
                 setTextColor(Color.parseColor("#9CA3AF"))
                 textSize = 14f
                 gravity = Gravity.CENTER
