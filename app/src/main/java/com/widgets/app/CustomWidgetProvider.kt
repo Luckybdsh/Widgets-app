@@ -17,9 +17,20 @@ class CustomWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray
     ) {
         for (appWidgetId in appWidgetIds) {
+            if (!WidgetPrefs.hasConfigForWidgetId(context, appWidgetId)) {
+                val cfg = WidgetPrefs.consumePendingPin(context) ?: WidgetPrefs.load(context)
+                WidgetPrefs.saveForWidgetId(context, appWidgetId, cfg)
+            }
             updateAppWidget(context, appWidgetManager, appWidgetId)
         }
         scheduleNextMinuteTick(context)
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        for (appWidgetId in appWidgetIds) {
+            WidgetPrefs.deleteForWidgetId(context, appWidgetId)
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -42,7 +53,7 @@ class CustomWidgetProvider : AppWidgetProvider() {
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int
         ) {
-            val config = WidgetPrefs.load(context)
+            val config = WidgetPrefs.loadForWidgetId(context, appWidgetId)
             val views = RemoteViews(context.packageName, R.layout.widget_layout)
 
             val rendered = WidgetRenderer.createFullPreviewBitmap(context, config)
@@ -50,7 +61,7 @@ class CustomWidgetProvider : AppWidgetProvider() {
 
             val mainIntent = Intent(context, MainActivity::class.java)
             val mainPending = PendingIntent.getActivity(
-                context, 0, mainIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                context, appWidgetId, mainIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             views.setOnClickPendingIntent(R.id.widgetRoot, mainPending)
 
