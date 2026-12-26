@@ -23,7 +23,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var previewTitle: TextView
     private lateinit var previewBody: TextView
 
-    private lateinit var etApiKey: EditText
     private lateinit var etPrompt: EditText
     private lateinit var etTitle: EditText
     private lateinit var etBody: EditText
@@ -44,7 +43,6 @@ class MainActivity : AppCompatActivity() {
         previewTitle = findViewById(R.id.previewTitle)
         previewBody = findViewById(R.id.previewBody)
 
-        etApiKey = findViewById(R.id.etApiKey)
         etPrompt = findViewById(R.id.etPrompt)
         etTitle = findViewById(R.id.etTitle)
         etBody = findViewById(R.id.etBody)
@@ -56,8 +54,6 @@ class MainActivity : AppCompatActivity() {
         btnGenerate = findViewById(R.id.btnGenerate)
         btnSave = findViewById(R.id.btnSave)
 
-        // Load saved data
-        etApiKey.setText(WidgetPrefs.loadApiKey(this))
         val saved = WidgetPrefs.load(this)
         applyConfigToInputs(saved)
         updateLivePreview()
@@ -96,7 +92,6 @@ class MainActivity : AppCompatActivity() {
         btnSave.setOnClickListener {
             val config = currentConfig()
             WidgetPrefs.save(this, config)
-            WidgetPrefs.saveApiKey(this, etApiKey.text.toString().trim())
             refreshHomeScreenWidgets()
             Toast.makeText(this, "Saved! Add 'Widgets' from your phone's Widget Drawer.", Toast.LENGTH_LONG).show()
         }
@@ -150,15 +145,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun generateWithAI() {
-        val apiKey = etApiKey.text.toString().trim()
+        val apiKey = BuildConfig.GEMINI_API_KEY.trim()
         val userPrompt = etPrompt.text.toString().trim()
 
-        if (apiKey.isEmpty() || userPrompt.isEmpty()) {
-            Toast.makeText(this, "Enter both your API key and a widget description.", Toast.LENGTH_SHORT).show()
+        if (apiKey.isEmpty()) {
+            Toast.makeText(this, "API key missing in GitHub Secrets.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (userPrompt.isEmpty()) {
+            Toast.makeText(this, "Describe the widget you want first.", Toast.LENGTH_SHORT).show()
             return
         }
 
-        WidgetPrefs.saveApiKey(this, apiKey)
         btnGenerate.isEnabled = false
         btnGenerate.text = "Generating..."
 
@@ -194,7 +192,13 @@ class MainActivity : AppCompatActivity() {
 
                 OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
 
-                val responseText = conn.inputStream.bufferedReader().readText()
+                val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+                val responseText = stream.bufferedReader().readText()
+
+                if (conn.responseCode !in 200..299) {
+                    throw Exception("HTTP ${conn.responseCode}: $responseText")
+                }
+
                 val rawText = JSONObject(responseText)
                     .getJSONArray("candidates")
                     .getJSONObject(0)
