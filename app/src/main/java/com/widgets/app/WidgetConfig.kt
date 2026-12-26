@@ -43,31 +43,32 @@ data class AnalogClockConfig(
 data class WidgetProgress(
     val style: String = "ring",         // "ring", "bar", "segmented"
     val source: String = "battery",     // "battery", "bt_battery", "fixed"
-    val fixedValue: Int = 75,           // used when source == "fixed" (e.g. demo/secondary devices)
+    val fixedValue: Int = 75,
     val x: Float = 0.5f,
     val y: Float = 0.5f,
-    val w: Float = 0.35f,               // diameter (ring) or width (bar/segmented)
-    val h: Float = 0.08f,               // height (bar/segmented)
-    val strokeWidth: Float = 18f,       // ring thickness
-    val segments: Int = 5,              // block count for "segmented"
+    val w: Float = 0.35f,
+    val h: Float = 0.08f,
+    val strokeWidth: Float = 18f,
+    val segments: Int = 5,
     val fillColor: String = "#22C55E",
-    val fillColor2: String = "",        // optional gradient end color
+    val fillColor2: String = "",
     val trackColor: String = "#333333",
-    val frameColor: String = "",        // optional outer pill border for segmented bar
+    val frameColor: String = "",
     val frameWidth: Float = 0f,
     val glowRadius: Float = 0f,
     val alpha: Int = 255
 )
 
 data class WidgetVector(
-    val path: String = "",              // SVG path data in 0..100 coordinate space
+    val iconName: String = "",          // built-in crisp icon: "bolt", "phone", "watch", "earbuds", "case", "cloud", "sun", "heart", "drop", "flame"
+    val path: String = "",              // custom SVG path fallback
     val x: Float = 0.5f,
     val y: Float = 0.5f,
     val w: Float = 0.25f,
     val h: Float = 0.25f,
     val fillColor: String = "#FFFFFF",
     val fillColor2: String = "",
-    val trackColor: String = "",        // background silhouette color when fillSource != "none"
+    val trackColor: String = "",
     val strokeColor: String = "",
     val strokeWidth: Float = 0f,
     val alpha: Int = 255,
@@ -75,7 +76,7 @@ data class WidgetVector(
     val glowColor: String = "",
     val fillSource: String = "none",    // "none", "battery", "bt_battery"
     val fillDir: String = "bottom",     // "bottom", "left"
-    val wave: Boolean = false           // liquid wave crest when dynamically filled
+    val wave: Boolean = false
 )
 
 data class WidgetControl(
@@ -133,10 +134,10 @@ data class WidgetElement(
 data class WidgetConfig(
     val id: String = UUID.randomUUID().toString(),
     val photoPath: String = "",
-    val aspectRatio: String = "wide",   // "wide" (800x440), "square" (600x600), "tall" (500x700)
-    val quickAction: String = "",       // "", "wifi", "bluetooth", "torch", "sound", "settings"
-    val bgType: String = "solid",       // "solid", "gradient", "transparent", "photo"
-    val stylePreset: String = "minimal",// "minimal", "orb", "neon", "glass"
+    val aspectRatio: String = "wide",   // "wide", "square", "tall"
+    val quickAction: String = "",
+    val bgType: String = "solid",
+    val stylePreset: String = "minimal",
     val bgColor: String = "#000000",
     val bgColor2: String = "#000000",
     val borderColor: String = "#FFFFFF",
@@ -228,6 +229,7 @@ object WidgetPrefs {
             val vecArr = JSONArray()
             for (v in config.vectors) {
                 vecArr.put(JSONObject().apply {
+                    put("iconName", v.iconName)
                     put("path", v.path)
                     put("x", v.x.toDouble())
                     put("y", v.y.toDouble())
@@ -457,10 +459,12 @@ object WidgetPrefs {
         if (vArr != null) {
             for (i in 0 until vArr.length()) {
                 val v = vArr.getJSONObject(i)
-                val pathStr = v.optString("path", "")
-                if (pathStr.isBlank()) continue
+                val iconName = v.optString("iconName", "").trim().lowercase()
+                val pathStr = v.optString("path", "").trim()
+                if (iconName.isBlank() && pathStr.isBlank()) continue
                 vectors.add(
                     WidgetVector(
+                        iconName = iconName,
                         path = pathStr,
                         x = v.optDouble("x", 0.5).toFloat().coerceIn(0f, 1f),
                         y = v.optDouble("y", 0.5).toFloat().coerceIn(0f, 1f),
@@ -599,6 +603,30 @@ object WidgetPrefs {
 object SvgPathParser {
     private val TOKEN_REGEX = Regex("[MmLlHhVvCcQqZz]|[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?")
 
+    fun getPresetPath(name: String): String = when (name.lowercase()) {
+        "bolt", "lightning" ->
+            "M 62 0 L 14 54 Q 8 60 16 60 L 48 60 L 36 100 L 88 42 Q 94 36 86 36 L 54 36 Z"
+        "phone", "smartphone" ->
+            "M 28 5 H 72 Q 80 5 80 13 V 87 Q 80 95 72 95 H 28 Q 20 95 20 87 V 13 Q 20 5 28 5 Z M 28 15 V 85 H 72 V 15 Z"
+        "watch", "smartwatch" ->
+            "M 34 5 H 66 L 70 20 H 76 Q 84 20 84 28 V 72 Q 84 80 76 80 H 70 L 66 95 H 34 L 30 80 H 24 Q 16 80 16 72 V 28 Q 16 20 24 20 H 30 Z M 28 30 V 70 H 72 V 30 Z"
+        "earbuds", "airpods" ->
+            "M 26 18 C 12 18 8 30 12 42 C 15 50 22 52 28 52 V 88 H 40 V 36 C 40 24 35 18 26 18 Z M 74 18 C 88 18 92 30 88 42 C 85 50 78 52 72 52 V 88 H 60 V 36 C 60 24 65 18 74 18 Z"
+        "case", "charging_case" ->
+            "M 16 24 Q 16 14 28 14 H 72 Q 84 14 84 24 V 38 H 16 Z M 16 44 H 84 V 74 Q 84 86 72 86 H 28 Q 16 86 16 74 Z"
+        "heart" ->
+            "M 50 88 C 20 68 8 48 8 32 C 8 18 19 8 32 8 C 41 8 47 13 50 20 C 53 13 59 8 68 8 C 81 8 92 18 92 32 C 92 48 80 68 50 88 Z"
+        "cloud" ->
+            "M 26 78 H 76 C 88 78 94 70 94 60 C 94 50 86 43 76 42 C 74 26 60 16 44 18 C 30 20 20 31 20 45 C 11 47 6 54 6 62 C 6 71 15 78 26 78 Z"
+        "sun" ->
+            "M 50 24 C 64 24 76 36 76 50 C 76 64 64 76 50 76 C 36 76 24 64 24 50 C 24 36 36 24 50 24 Z"
+        "drop", "water" ->
+            "M 50 6 C 50 6 16 48 16 66 C 16 84 31 96 50 96 C 69 96 84 84 84 66 C 84 48 50 6 50 6 Z"
+        "flame", "fire" ->
+            "M 52 6 C 52 6 82 32 82 62 C 82 82 68 96 50 96 C 32 96 18 82 18 62 C 18 46 30 34 38 24 C 38 36 46 42 46 42 C 46 28 52 6 52 6 Z"
+        else -> ""
+    }
+
     fun parseToRect(pathData: String, dst: RectF): Path {
         val raw = Path()
         val tokens = TOKEN_REGEX.findAll(pathData).map { it.value }.toList()
@@ -691,9 +719,13 @@ object SvgPathParser {
             }
         } catch (_: Exception) {}
 
-        val matrix = Matrix()
-        matrix.setRectToRect(RectF(0f, 0f, 100f, 100f), dst, Matrix.ScaleToFit.FILL)
-        raw.transform(matrix)
+        val srcBounds = RectF()
+        raw.computeBounds(srcBounds, true)
+        if (srcBounds.width() > 0.1f && srcBounds.height() > 0.1f) {
+            val matrix = Matrix()
+            matrix.setRectToRect(srcBounds, dst, Matrix.ScaleToFit.CENTER)
+            raw.transform(matrix)
+        }
         return raw
     }
 }
@@ -903,7 +935,7 @@ object WidgetRenderer {
         val (batteryPct, isCharging) = getBatteryInfo(context)
         val btInfo = getBluetoothInfo(context)
 
-        // 2. Universal Vector Shapes (pills, dividers, circles)
+        // 2. Universal Vector Shapes
         for (s in config.shapes) {
             val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = safeColor(s.color, "#FFFFFF", s.alpha)
@@ -1049,12 +1081,17 @@ object WidgetRenderer {
             }
         }
 
-        // 4. Universal SVG Vector Layers (Custom Icons + Dynamic Liquid Fill)
+        // 4. Universal SVG Vector Layers (Built-in Icons + Dynamic Liquid Fill)
         for (v in config.vectors) {
+            val resolvedPath = if (v.iconName.isNotBlank()) {
+                SvgPathParser.getPresetPath(v.iconName).ifBlank { v.path }
+            } else v.path
+            if (resolvedPath.isBlank()) continue
+
             val vw = w * v.w
             val vh = h * v.h
             val dst = RectF(w * v.x - vw / 2f, h * v.y - vh / 2f, w * v.x + vw / 2f, h * v.y + vh / 2f)
-            val path = SvgPathParser.parseToRect(v.path, dst)
+            val path = SvgPathParser.parseToRect(resolvedPath, dst)
 
             val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 val c1 = safeColor(v.fillColor, "#FFFFFF", v.alpha)
@@ -1070,7 +1107,6 @@ object WidgetRenderer {
             }
 
             if (v.fillSource != "none") {
-                // Draw unfilled silhouette first
                 if (v.trackColor.isNotBlank()) {
                     val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = safeColor(v.trackColor, "#333333", v.alpha)
@@ -1224,7 +1260,7 @@ object WidgetRenderer {
             canvas.drawCircle(cx, cy, rad * 0.065f, dotPaint)
         }
 
-        // 7. Universal Typography Elements (Supports Multiline + Heavy Styles)
+        // 7. Universal Typography Elements
         val now = Date()
         for (el in config.elements) {
             val content = when (el.type) {
