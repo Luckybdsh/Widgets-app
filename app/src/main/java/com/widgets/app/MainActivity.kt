@@ -105,11 +105,9 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // Tab 1: Home (existing activity_main layout)
         homeTabView = layoutInflater.inflate(R.layout.activity_main, contentFrame, false)
         contentFrame.addView(homeTabView)
 
-        // Tab 2: Dedicated Library Tab
         libraryTabView = ScrollView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -156,13 +154,11 @@ class MainActivity : AppCompatActivity() {
         libraryTabView.addView(libInner)
         contentFrame.addView(libraryTabView)
 
-        // Divider above bottom bar
         val divider = View(this).apply {
             setBackgroundColor(Color.parseColor("#27272A"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
         }
 
-        // Bottom Navigation Bar
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.parseColor("#111116"))
@@ -523,7 +519,7 @@ class MainActivity : AppCompatActivity() {
                     Return ONLY raw JSON (no markdown) with these exact keys:
                     "aspectRatio": "square" (exact 600px x 600px) if 1:1, "tall" (500px x 700px) if portrait, or "wide" (800px x 440px) if landscape,
                     "radius": integer 0-90 (use 55-75 for iOS rounded squares),
-                    "quickAction": "" or ("wifi"|"bluetooth"|"torch"|"sound"|"settings"),
+                    "quickAction": choose the best tap redirect for this widget: "clock", "weather", "battery", "bluetooth", "calendar", "music", "wifi", "torch", "sound", "settings", or "",
                     "html": a single root <div style="width:100%;height:100%;..."> containing the widget UI (do NOT include <html>, <head>, or <body> tags).
 
                     STRICT RULES:
@@ -612,7 +608,7 @@ class MainActivity : AppCompatActivity() {
                     Return ONLY a raw JSON ARRAY of 3 objects (no markdown). Each object must have:
                     "aspectRatio": "wide" (800px x 440px), "square" (600px x 600px), or "tall" (500px x 700px),
                     "radius": integer 30-75,
-                    "quickAction": "" or ("wifi"|"bluetooth"|"torch"|"sound"|"settings"),
+                    "quickAction": choose the best tap redirect ("clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|""),
                     "html": a single root <div style="width:100%;height:100%;..."> (no <html>/<head>/<body> tags) using live placeholders:
                       {{TIME}}, {{TIME_24}}, {{DATE}}, {{DAY}}, {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}, {{BT_NAME}}, {{BT_BATTERY}}, {{HOUR_DEG}}, {{MIN_DEG}}.
                     No external images or fonts. Keep comfortable padding so nothing clips or overlaps.
