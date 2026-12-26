@@ -2,193 +2,122 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="16dp">
+    android:background="#0F111A"
+    android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <!-- Header -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Widgets AI"
+            android:textColor="#FFFFFF"
+            android:textSize="26sp"
+            android:textStyle="bold" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Widgets AI Studio"
-            android:textSize="22sp"
-            android:textStyle="bold"
-            android:layout_marginBottom="12dp" />
+            android:layout_marginBottom="18dp"
+            android:text="Describe your vibe. Pick a design. Place on home screen."
+            android:textColor="#94A3B8"
+            android:textSize="13sp" />
 
-        <!-- Live Preview Box -->
+        <!-- Active Widget Preview Stage with Top-Right Pencil Button -->
         <FrameLayout
             android:id="@+id/previewContainer"
             android:layout_width="match_parent"
-            android:layout_height="160dp"
-            android:background="#222222"
-            android:padding="12dp"
-            android:layout_marginBottom="16dp">
+            android:layout_height="190dp"
+            android:layout_marginBottom="20dp"
+            android:background="#1A1D2E"
+            android:padding="14dp">
 
-            <LinearLayout
-                android:id="@+id/previewCard"
+            <ImageView
+                android:id="@+id/activeWidgetPreview"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:scaleType="fitCenter" />
+
+            <!-- Top-Right Pencil Button -->
+            <TextView
+                android:id="@+id/btnEditPencil"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="4dp"
+                android:background="#AA000000"
                 android:gravity="center"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextClock
-                    android:id="@+id/previewClock"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:format12Hour="hh:mm a"
-                    android:format24Hour="HH:mm"
-                    android:textSize="34sp"
-                    android:visibility="gone" />
-
-                <TextView
-                    android:id="@+id/previewTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Daily Focus"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/previewBody"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:gravity="center"
-                    android:text="Stay consistent. Small steps every day."
-                    android:textSize="14sp" />
-            </LinearLayout>
+                android:text="✏️"
+                android:textSize="16sp" />
         </FrameLayout>
 
-        <!-- AI Section -->
-        <EditText
-            android:id="@+id/etPrompt"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="Describe your widget (e.g. Digital clock with handwriting font)"
-            android:minLines="2" />
-
-        <Button
-            android:id="@+id/btnGenerate"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Generate with AI" />
-
-        <!-- Customization Controls -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="Widget Type"
-            android:textStyle="bold" />
-        <RadioGroup
-            android:id="@+id/rgType"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <RadioButton android:id="@+id/rbText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Text / Quote" android:checked="true" />
-            <RadioButton android:id="@+id/rbClock" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Live Clock" />
-        </RadioGroup>
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Font Style"
-            android:textStyle="bold" />
-        <RadioGroup
-            android:id="@+id/rgFont"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <RadioButton android:id="@+id/rbFontModern" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Modern" android:checked="true" />
-            <RadioButton android:id="@+id/rbFontHandwriting" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Handwriting" />
-            <RadioButton android:id="@+id/rbFontDigital" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Digital" />
-            <RadioButton android:id="@+id/rbFontSerif" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Serif" />
-        </RadioGroup>
-
-        <EditText
-            android:id="@+id/etTitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:hint="Widget Title (for Text widgets)" />
-
-        <EditText
-            android:id="@+id/etBody"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="Subtitle / Quote (optional)" />
-
+        <!-- Prompt Input Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginTop="8dp">
+            android:background="#1B1E2E"
+            android:orientation="vertical"
+            android:padding="14dp"
+            android:layout_marginBottom="18dp">
 
             <EditText
-                android:id="@+id/etBgColor"
-                android:layout_width="0dp"
-                android:layout_weight="1"
+                android:id="@+id/etPrompt"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="BG Hex (#1E1E2E)" />
+                android:background="@android:color/transparent"
+                android:hint="e.g. Cyberpunk neon clock, Pastel sakura quote..."
+                android:minLines="2"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#64748B"
+                android:textSize="15sp" />
 
-            <EditText
-                android:id="@+id/etTextColor"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:hint="Text Hex (#FFFFFF)" />
+            <Button
+                android:id="@+id/btnGenerate"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="12dp"
+                android:backgroundTint="#7C3AED"
+                android:text="✨ Generate 3 Designs"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- AI Generated Visual Gallery (User Picks One) -->
         <TextView
+            android:id="@+id/tvGalleryLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="Transparency (Opacity)" />
-        <SeekBar
-            android:id="@+id/seekAlpha"
+            android:layout_marginBottom="10dp"
+            android:text="Tap a generated design to select it:"
+            android:textColor="#CBD5E1"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/galleryContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:max="255"
-            android:progress="230" />
+            android:orientation="vertical"
+            android:layout_marginBottom="18dp" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="Corner Radius" />
-        <SeekBar
-            android:id="@+id/seekRadius"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="80"
-            android:progress="32" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="Frame Ratio (Preview Height)" />
-        <RadioGroup
-            android:id="@+id/rgRatio"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <RadioButton android:id="@+id/rbSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="2x2" />
-            <RadioButton android:id="@+id/rbWide" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="4x2" android:checked="true" />
-            <RadioButton android:id="@+id/rbLarge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="4x4" />
-        </RadioGroup>
-
+        <!-- Apply Button -->
         <Button
             android:id="@+id/btnSave"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="Save &amp; Update Home Screen Widget" />
+            android:layout_height="52dp"
+            android:backgroundTint="#10B981"
+            android:text="Apply to Home Screen Widget"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp"
+            android:textStyle="bold" />
 
     </LinearLayout>
 </ScrollView>
