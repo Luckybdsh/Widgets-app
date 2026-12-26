@@ -4,7 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -38,6 +38,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rgRatio: RadioGroup
     private lateinit var btnGenerate: Button
     private lateinit var btnSave: Button
+
+    private var currentStylePreset = "orb"
+    private var currentBgColor2 = "#3B1D5E"
+    private var currentBorderColor = "#C084FC"
+    private var currentEmoji = "✨"
+    private var currentShowDate = true
+    private var currentShowBattery = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,7 +99,7 @@ class MainActivity : AppCompatActivity() {
             lp.height = when (checkedId) {
                 R.id.rbSmall -> (130 * density).toInt()
                 R.id.rbLarge -> (260 * density).toInt()
-                else -> (160 * density).toInt()
+                else -> (165 * density).toInt()
             }
             previewContainer.layoutParams = lp
         }
@@ -107,6 +114,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyConfigToInputs(config: WidgetConfig) {
+        currentStylePreset = config.stylePreset
+        currentBgColor2 = config.bgColor2
+        currentBorderColor = config.borderColor
+        currentEmoji = config.emoji
+        currentShowDate = config.showDate
+        currentShowBattery = config.showBattery
+
         rgType.check(if (config.widgetType == "clock") R.id.rbClock else R.id.rbText)
         rgFont.check(
             when (config.fontStyle) {
@@ -135,10 +149,16 @@ class MainActivity : AppCompatActivity() {
         return WidgetConfig(
             widgetType = type,
             fontStyle = font,
+            stylePreset = currentStylePreset,
+            emoji = currentEmoji,
             title = etTitle.text.toString(),
             body = etBody.text.toString(),
-            bgColor = etBgColor.text.toString().ifBlank { "#1E1E2E" },
+            bgColor = etBgColor.text.toString().ifBlank { "#1A103C" },
+            bgColor2 = currentBgColor2,
+            borderColor = currentBorderColor,
             textColor = etTextColor.text.toString().ifBlank { "#FFFFFF" },
+            showDate = currentShowDate,
+            showBattery = currentShowBattery,
             alpha = seekAlpha.progress,
             radius = seekRadius.progress
         )
@@ -166,7 +186,7 @@ class MainActivity : AppCompatActivity() {
             previewTitle.visibility = View.VISIBLE
         }
 
-        previewTitle.text = c.title
+        previewTitle.text = if (c.emoji.isNotBlank()) "${c.emoji} ${c.title}" else c.title
         previewBody.text = c.body
         previewBody.visibility = if (c.body.isBlank()) View.GONE else View.VISIBLE
 
@@ -175,13 +195,8 @@ class MainActivity : AppCompatActivity() {
         previewTitle.setTextColor(txtColor)
         previewBody.setTextColor(txtColor)
 
-        val bgBase = try { Color.parseColor(c.bgColor) } catch (e: Exception) { Color.DKGRAY }
-        val bgWithAlpha = Color.argb(c.alpha, Color.red(bgBase), Color.green(bgBase), Color.blue(bgBase))
-
-        previewCard.background = GradientDrawable().apply {
-            setColor(bgWithAlpha)
-            cornerRadius = c.radius.toFloat()
-        }
+        val bmp = WidgetRenderer.createBackgroundBitmap(c)
+        previewCard.background = BitmapDrawable(resources, bmp)
     }
 
     private fun refreshHomeScreenWidgets() {
@@ -206,7 +221,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnGenerate.isEnabled = false
-        btnGenerate.text = "Generating..."
+        btnGenerate.text = "Designing..."
 
         thread {
             try {
@@ -218,15 +233,22 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val systemInstruction = """
+                    You are an elite mobile UI/UX widget designer. Design a stunning, aesthetic Android home screen widget.
                     Return ONLY a raw JSON object (no markdown, no code fences) with these exact keys:
-                    "widgetType": either "clock" (if user wants a clock/time) or "text",
-                    "fontStyle": one of "modern", "handwriting", "digital", or "serif",
-                    "title": short heading (leave empty "" if widgetType is "clock"),
-                    "body": short subtitle, quote, or message (can be "" for a minimal clock),
-                    "bgColor": hex color like #1E1E2E,
-                    "textColor": hex color like #FFFFFF,
-                    "alpha": integer 100-255 for opacity,
-                    "radius": integer 0-80 for corner radius.
+                    "widgetType": "clock" (if user wants time/clock) or "text",
+                    "fontStyle": "modern", "handwriting", "digital", or "serif",
+                    "stylePreset": "orb" (glowing gradient orbs), "neon" (cyberpunk glowing border), "glass" (frosted glassmorphism), or "minimal",
+                    "emoji": 1 matching aesthetic emoji (e.g. "🌙", "⚡", "🌸", "🔥") or "",
+                    "title": short punchy heading (empty "" if widgetType is "clock"),
+                    "body": short aesthetic subtitle/quote (max 6 words),
+                    "bgColor": start hex color for gradient (rich, aesthetic palette),
+                    "bgColor2": end hex color for gradient (harmonious with bgColor),
+                    "borderColor": accent/glow hex color,
+                    "textColor": high-contrast hex color for text,
+                    "showDate": true or false,
+                    "showBattery": true or false,
+                    "alpha": integer 180-255,
+                    "radius": integer 24-64.
                     User request: $userPrompt
                 """.trimIndent()
 
@@ -262,14 +284,20 @@ class MainActivity : AppCompatActivity() {
 
                 val json = JSONObject(rawText)
                 val newConfig = WidgetConfig(
-                    widgetType = json.optString("widgetType", "text"),
+                    widgetType = json.optString("widgetType", "clock"),
                     fontStyle = json.optString("fontStyle", "modern"),
+                    stylePreset = json.optString("stylePreset", "orb"),
+                    emoji = json.optString("emoji", "✨"),
                     title = json.optString("title", ""),
                     body = json.optString("body", ""),
-                    bgColor = json.optString("bgColor", "#1E1E2E"),
+                    bgColor = json.optString("bgColor", "#1A103C"),
+                    bgColor2 = json.optString("bgColor2", "#3B1D5E"),
+                    borderColor = json.optString("borderColor", "#C084FC"),
                     textColor = json.optString("textColor", "#FFFFFF"),
-                    alpha = json.optInt("alpha", 230).coerceIn(0, 255),
-                    radius = json.optInt("radius", 32).coerceIn(0, 80)
+                    showDate = json.optBoolean("showDate", true),
+                    showBattery = json.optBoolean("showBattery", true),
+                    alpha = json.optInt("alpha", 235).coerceIn(0, 255),
+                    radius = json.optInt("radius", 44).coerceIn(0, 80)
                 )
 
                 runOnUiThread {
