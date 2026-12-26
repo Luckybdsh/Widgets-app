@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.*
 import android.os.BatteryManager
+import java.text.SimpleDateFormat
+import java.util.*
 
 data class WidgetConfig(
     val widgetType: String = "clock",    // "clock" or "text"
@@ -12,7 +14,7 @@ data class WidgetConfig(
     val stylePreset: String = "orb",     // "orb", "neon", "glass", "minimal"
     val emoji: String = "✨",
     val title: String = "Daily Focus",
-    val body: String = "Stay consistent. Small steps every day.",
+    val body: String = "Stay consistent.",
     val bgColor: String = "#1A103C",
     val bgColor2: String = "#3B1D5E",
     val borderColor: String = "#C084FC",
@@ -86,24 +88,21 @@ object WidgetRenderer {
         val c2 = safeColor(config.bgColor2, "#3B1D5E", config.alpha)
         val borderBase = safeColor(config.borderColor, "#C084FC", 255)
 
-        // Clip to rounded card
         val clipPath = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
         canvas.save()
         canvas.clipPath(clipPath)
 
-        // 1. Diagonal Gradient Base
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(), c1, c2, Shader.TileMode.CLAMP)
         }
         canvas.drawRoundRect(rect, r, r, bgPaint)
 
-        // 2. Aesthetic Style Effects
         when (config.stylePreset) {
             "orb" -> {
                 val orb1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     shader = RadialGradient(
                         width * 0.85f, height * 0.2f, width * 0.45f,
-                        Color.argb(110, Color.red(borderBase), Color.green(borderBase), Color.blue(borderBase)),
+                        Color.argb(120, Color.red(borderBase), Color.green(borderBase), Color.blue(borderBase)),
                         Color.TRANSPARENT, Shader.TileMode.CLAMP
                     )
                 }
@@ -121,7 +120,7 @@ object WidgetRenderer {
                 val sheen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     shader = LinearGradient(
                         0f, 0f, 0f, height * 0.6f,
-                        Color.argb(65, 255, 255, 255),
+                        Color.argb(70, 255, 255, 255),
                         Color.TRANSPARENT, Shader.TileMode.CLAMP
                     )
                 }
@@ -131,26 +130,88 @@ object WidgetRenderer {
                 val innerGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
                     strokeWidth = 18f
-                    color = Color.argb(70, Color.red(borderBase), Color.green(borderBase), Color.blue(borderBase))
+                    color = Color.argb(75, Color.red(borderBase), Color.green(borderBase), Color.blue(borderBase))
                 }
                 canvas.drawRoundRect(rect, r, r, innerGlow)
             }
         }
         canvas.restore()
 
-        // 3. Crisp Border
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = if (config.stylePreset == "neon") 5f else 2.5f
             color = when (config.stylePreset) {
                 "neon" -> borderBase
-                "glass" -> Color.argb(130, 255, 255, 255)
+                "glass" -> Color.argb(140, 255, 255, 255)
                 "minimal" -> Color.TRANSPARENT
-                else -> Color.argb(90, Color.red(borderBase), Color.green(borderBase), Color.blue(borderBase))
+                else -> Color.argb(95, Color.red(borderBase), Color.green(borderBase), Color.blue(borderBase))
             }
         }
         if (borderPaint.color != Color.TRANSPARENT) {
             canvas.drawRoundRect(rect, r, r, borderPaint)
+        }
+
+        return bitmap
+    }
+
+    // Renders a complete visual "photo" preview of the widget for the AI gallery
+    fun createFullPreviewBitmap(context: Context, config: WidgetConfig): Bitmap {
+        val width = 600
+        val height = 320
+        val bitmap = createBackgroundBitmap(config, width, height)
+        val canvas = Canvas(bitmap)
+        val txtColor = safeColor(config.textColor, "#FFFFFF", 255)
+
+        val typeface = when (config.fontStyle) {
+            "handwriting" -> Typeface.create("cursive", Typeface.NORMAL)
+            "digital" -> Typeface.MONOSPACE
+            "serif" -> Typeface.SERIF
+            else -> Typeface.SANS_SERIF
+        }
+
+        // Top meta line (Emoji + Date + Battery)
+        val metaParts = mutableListOf<String>()
+        if (config.emoji.isNotBlank()) metaParts.add(config.emoji)
+        if (config.showDate) {
+            metaParts.add(SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date()).uppercase())
+        }
+        if (config.showBattery) metaParts.add("⚡${getBatteryPercent(context)}%")
+
+        if (metaParts.isNotEmpty()) {
+            val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(210, Color.red(txtColor), Color.green(txtColor), Color.blue(txtColor))
+                textSize = 26f
+                textAlign = Paint.Align.CENTER
+                isFakeBoldText = true
+            }
+            canvas.drawText(metaParts.joinToString("  •  "), width / 2f, 82f, metaPaint)
+        }
+
+        // Main Text (Live Time or Title)
+        val mainText = if (config.widgetType == "clock") {
+            SimpleDateFormat("hh:mm", Locale.getDefault()).format(Date())
+        } else {
+            config.title.ifBlank { "Widgets AI" }
+        }
+
+        val mainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = txtColor
+            this.typeface = typeface
+            textSize = if (config.widgetType == "clock") 110f else 54f
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = config.fontStyle != "handwriting"
+        }
+        canvas.drawText(mainText, width / 2f, 195f, mainPaint)
+
+        // Subtitle / Body
+        if (config.body.isNotBlank()) {
+            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(220, Color.red(txtColor), Color.green(txtColor), Color.blue(txtColor))
+                this.typeface = typeface
+                textSize = if (config.fontStyle == "handwriting") 38f else 30f
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText(config.body, width / 2f, 255f, bodyPaint)
         }
 
         return bitmap
