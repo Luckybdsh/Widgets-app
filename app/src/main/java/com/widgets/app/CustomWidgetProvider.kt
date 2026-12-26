@@ -20,12 +20,22 @@ class CustomWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
+        val pendingResult = goAsync()
+        if (appWidgetIds.isEmpty()) {
+            pendingResult.finish()
+            return
+        }
+
+        var remaining = appWidgetIds.size
         for (appWidgetId in appWidgetIds) {
             if (!WidgetPrefs.hasConfigForWidgetId(context, appWidgetId)) {
                 val cfg = WidgetPrefs.consumePendingPin(context) ?: WidgetPrefs.load(context)
                 WidgetPrefs.saveForWidgetId(context, appWidgetId, cfg)
             }
-            updateAppWidget(context, appWidgetManager, appWidgetId)
+            updateAppWidget(context, appWidgetManager, appWidgetId) {
+                remaining--
+                if (remaining <= 0) pendingResult.finish()
+            }
         }
         scheduleNextMinuteTick(context)
     }
@@ -44,7 +54,14 @@ class CustomWidgetProvider : AppWidgetProvider() {
                 val manager = AppWidgetManager.getInstance(context)
                 val ids = manager.getAppWidgetIds(ComponentName(context, CustomWidgetProvider::class.java))
                 if (ids.isNotEmpty()) {
-                    for (id in ids) updateAppWidget(context, manager, id)
+                    val pendingResult = goAsync()
+                    var remaining = ids.size
+                    for (id in ids) {
+                        updateAppWidget(context, manager, id) {
+                            remaining--
+                            if (remaining <= 0) pendingResult.finish()
+                        }
+                    }
                     scheduleNextMinuteTick(context)
                 }
             }
@@ -53,7 +70,10 @@ class CustomWidgetProvider : AppWidgetProvider() {
                 val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)
                 executeQuickControl(context, actionType)
                 if (widgetId != -1) {
-                    updateAppWidget(context, AppWidgetManager.getInstance(context), widgetId)
+                    val pendingResult = goAsync()
+                    updateAppWidget(context, AppWidgetManager.getInstance(context), widgetId) {
+                        pendingResult.finish()
+                    }
                 }
             }
         }
@@ -110,34 +130,35 @@ class CustomWidgetProvider : AppWidgetProvider() {
         fun updateAppWidget(
             context: Context,
             appWidgetManager: AppWidgetManager,
-            appWidgetId: Int
+            appWidgetId: Int,
+            onDone: () -> Unit = {}
         ) {
             val config = WidgetPrefs.loadForWidgetId(context, appWidgetId)
-            val views = RemoteViews(context.packageName, R.layout.widget_layout)
+            HtmlWidgetRenderer.renderToBitmap(context, config) { rendered ->
+                val views = RemoteViews(context.packageName, R.layout.widget_layout)
+                views.setImageViewBitmap(R.id.widgetCanvasImage, rendered)
 
-            val rendered = WidgetRenderer.createFullPreviewBitmap(context, config)
-            views.setImageViewBitmap(R.id.widgetCanvasImage, rendered)
-
-            val clickPending = if (config.quickAction.isNotBlank()) {
-                val ctrlIntent = Intent(context, CustomWidgetProvider::class.java).apply {
-                    action = ACTION_QUICK_CONTROL
-                    putExtra(EXTRA_CONTROL_ACTION, config.quickAction)
-                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                val clickPending = if (config.quickAction.isNotBlank()) {
+                    val ctrlIntent = Intent(context, CustomWidgetProvider::class.java).apply {
+                        action = ACTION_QUICK_CONTROL
+                        putExtra(EXTRA_CONTROL_ACTION, config.quickAction)
+                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                    }
+                    PendingIntent.getBroadcast(
+                        context, appWidgetId + 1000, ctrlIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                } else {
+                    val mainIntent = Intent(context, MainActivity::class.java)
+                    PendingIntent.getActivity(
+                        context, appWidgetId, mainIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
                 }
-                PendingIntent.getBroadcast(
-                    context, appWidgetId + 1000, ctrlIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            } else {
-                val mainIntent = Intent(context, MainActivity::class.java)
-                PendingIntent.getActivity(
-                    context, appWidgetId, mainIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
+                views.setOnClickPendingIntent(R.id.widgetRoot, clickPending)
+                appWidgetManager.updateAppWidget(appWidgetId, views)
+                onDone()
             }
-            views.setOnClickPendingIntent(R.id.widgetRoot, clickPending)
-
-            appWidgetManager.updateAppWidget(appWidgetId, views)
         }
 
         fun scheduleNextMinuteTick(context: Context) {
