@@ -54,14 +54,6 @@ class CustomWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widgetRoot, mainPending)
 
-            val editIntent = Intent(context, MainActivity::class.java).apply {
-                putExtra("open_editor", true)
-            }
-            val editPending = PendingIntent.getActivity(
-                context, 1, editIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widgetEditBtn, editPending)
-
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
 
