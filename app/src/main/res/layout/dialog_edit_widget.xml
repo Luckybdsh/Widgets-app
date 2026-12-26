@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="#161926"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Edit Widget Style"
+        android:textColor="#FFFFFF"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="14dp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Font Style"
+        android:textColor="#94A3B8"
+        android:textSize="13sp" />
+    <RadioGroup
+        android:id="@+id/editRgFont"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginBottom="12dp">
+        <RadioButton android:id="@+id/editFontModern" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Modern" android:textColor="#FFFFFF" />
+        <RadioButton android:id="@+id/editFontHand" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Hand" android:textColor="#FFFFFF" />
+        <RadioButton android:id="@+id/editFontDigital" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Digital" android:textColor="#FFFFFF" />
+        <RadioButton android:id="@+id/editFontSerif" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Serif" android:textColor="#FFFFFF" />
+    </RadioGroup>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Visual Effect"
+        android:textColor="#94A3B8"
+        android:textSize="13sp" />
+    <RadioGroup
+        android:id="@+id/editRgStyle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginBottom="12dp">
+        <RadioButton android:id="@+id/editStyleOrb" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Orb" android:textColor="#FFFFFF" />
+        <RadioButton android:id="@+id/editStyleNeon" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Neon" android:textColor="#FFFFFF" />
+        <RadioButton android:id="@+id/editStyleGlass" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Glass" android:textColor="#FFFFFF" />
+        <RadioButton android:id="@+id/editStyleMinimal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Clean" android:textColor="#FFFFFF" />
+    </RadioGroup>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Transparency"
+        android:textColor="#94A3B8"
+        android:textSize="13sp" />
+    <SeekBar
+        android:id="@+id/editSeekAlpha"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:max="255"
+        android:layout_marginBottom="12dp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Corner Roundness"
+        android:textColor="#94A3B8"
+        android:textSize="13sp" />
+    <SeekBar
+        android:id="@+id/editSeekRadius"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:max="80"
+        android:layout_marginBottom="16dp" />
+
+    <Button
+        android:id="@+id/btnEditDone"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:backgroundTint="#7C3AED"
+        android:text="Done"
+        android:textAllCaps="false"
+        android:textColor="#FFFFFF"
+        android:textStyle="bold" />
+
+</LinearLayout>
