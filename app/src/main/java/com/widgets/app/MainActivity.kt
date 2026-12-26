@@ -1,7 +1,9 @@
 package com.widgets.app
 
+import android.Manifest
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -17,6 +19,8 @@ import android.view.ViewGroup
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.json.JSONArray
 import org.json.JSONObject
@@ -60,6 +64,8 @@ class MainActivity : AppCompatActivity() {
         galleryContainer = findViewById(R.id.galleryContainer)
         btnSave = findViewById(R.id.btnSave)
 
+        requestBluetoothPermissionIfNeeded()
+
         activeConfig = WidgetPrefs.load(this)
         addPlusButtonOnPreview()
         setupWidgetLibrarySection()
@@ -78,6 +84,20 @@ class MainActivity : AppCompatActivity() {
             WidgetPrefs.addToLibrary(this, activeConfig)
             refreshLibraryUI()
             Toast.makeText(this, "Saved to Widget Library! Tap + to place on Home Screen.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun requestBluetoothPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
+                    101
+                )
+            }
         }
     }
 
@@ -379,61 +399,31 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val instruction = """
-                    You are a precision Android Canvas widget cloner. Analyze this widget photo and recreate its EXACT background, clock type, typography, heavy text styles, spacing, glow, overlap, and shapes.
+                    You are a precision Android Canvas widget cloner. Analyze this widget photo (Clock, Battery, Bluetooth Earbuds, or Quick Controls) and recreate it EXACTLY.
                     Return ONLY a raw JSON object (no markdown, no code fences) with these exact keys:
-                    "bgType": "solid" (for pure black/white/flat color), "gradient" (for multi-color), "transparent", or "photo" (ONLY for complex artwork/photographs),
-                    "stylePreset": "minimal" (use this for clean solid/LED/LCD/StandBy/analog clocks!), "orb", "neon", or "glass",
-                    "bgColor": exact primary background hex color (e.g. "#000000" or "#FFFFFF"),
-                    "bgColor2": exact secondary gradient hex color (same as bgColor if solid),
-                    "borderColor": exact border/glow hex color,
-                    "alpha": integer 150-255,
-                    "radius": integer 0-80,
+                    "bgType": "solid"|"gradient"|"transparent"|"photo",
+                    "stylePreset": "minimal"|"orb"|"neon"|"glass",
+                    "bgColor": hex, "bgColor2": hex, "borderColor": hex, "alpha": 150-255, "radius": 0-80,
+                    "quickAction": "" or primary tap action ("wifi"|"bluetooth"|"torch"|"sound"|"settings") if it is a Quick Control widget,
 
-                    CRITICAL CLOCK TYPE RULE:
-                    - If the photo shows an ANALOG / NON-TEXT clock (hands, dial, ticks, no digital time digits), include:
-                      "analogClock": {
-                        "enabled": true, "cx": 0.5, "cy": 0.5, "radius": 0.42,
-                        "dialColor": hex, "dialAlpha": 0-255, "ringColor": hex, "ringWidth": 0-20,
-                        "tickStyle": "none"|"dots"|"lines"|"minimal4", "tickColor": hex,
-                        "hourHandColor": hex, "minuteHandColor": hex, "centerDotColor": hex,
-                        "handStyle": "rounded"|"sharp"
-                      }
-                      and leave "elements" as [] (or ONLY include visible date/battery text — NEVER add a digital time element if the clock is analog).
-                    - If it is a digital/text clock, omit "analogClock" or set "enabled": false.
+                    ANALOG CLOCK: If analog/non-text clock, include "analogClock": {"enabled":true,"cx":0.5,"cy":0.5,"radius":0.42,"dialColor":hex,"dialAlpha":0-255,"ringColor":hex,"ringWidth":0-20,"tickStyle":"none"|"dots"|"lines"|"minimal4","tickColor":hex,"hourHandColor":hex,"minuteHandColor":hex,"centerDotColor":hex,"handStyle":"rounded"|"sharp"} and do NOT add digital time digits.
 
-                    "shapes": optional JSON array of geometric accents (e.g. glowing colon dots, dividers) with keys:
-                      "shape" ("circle", "rect", "line"), "x" (0.0-1.0), "y" (0.0-1.0), "w" (0.01-1.0), "h" (0.01-1.0),
-                      "color" (hex), "alpha" (0-255), "radius" (0-40), "glowRadius" (0-35), "glowColor" (hex),
-                    "elements": JSON array of visible text/clock/date/battery/AM-PM elements. Each element MUST have:
-                      "type": "time", "date", "battery", or "text",
-                      "text": SimpleDateFormat like "hh:mm", "HH:mm", "hh", "mm", "a" (AM/PM), "EEE, MMM d", "⚡%d%%", or exact text,
-                      "x": exact horizontal position (0.02 to 0.98),
-                      "y": exact VERTICAL CENTER of the text (0.50 = exact middle of widget),
-                      "size": exact text height ratio (0.05 to 0.90 — use 0.70-0.88 for giant edge-to-edge clocks!),
-                      "color": exact top/primary hex color,
-                      "color2": secondary bottom hex color for vertical gradient text (or "" if solid),
-                      "alpha": 0-255 (use 200-235 for translucent overlapping digits),
-                      "align": "left", "center", or "right",
-                      "fontName": ONLY use verified Google Fonts from this list:
-                        Dot-matrix / LED: "DotGothic16", "Silkscreen", "VT323", "Press Start 2P"
-                        7-segment / Digital: "Orbitron", "Chakra Petch", "Share Tech Mono", "Audiowide"
-                        Chunky / Rounded / StandBy: "Fredoka", "Rubik", "Baloo 2", "Outfit"
-                        Bold / Condensed: "Bebas Neue", "Anton", "Oswald", "Archivo Black"
-                        Handwriting: "Caveat", "Pacifico", "Dancing Script", "Satisfy"
-                        Luxury Serif: "Playfair Display", "Cinzel", "Bodoni Moda"
-                        Clean Modern: "Montserrat", "Inter", "Poppins", "Space Grotesk",
-                      "fontWeight": integer 400 to 900 (use 800-900 for thick chunky fonts),
-                      "bold": true or false,
-                      "letterSpacing": float (-0.15 to 0.40; use negative like -0.08 for overlapping chunky numbers),
-                      "rotation": float (-45 to 45 degrees),
-                      "glowRadius": float (0 to 35; use 15-28 for glowing LED/neon digits),
-                      "glowColor": hex color,
-                      "strokeWidth": float (0 to 25; use 6-18 for heavy thick text outlines),
-                      "strokeColor": hex color,
-                      "shadowDx": float (-20 to 20; use for 3D/offset drop shadows, else 0),
-                      "shadowDy": float (-20 to 20; use for 3D/offset drop shadows, else 0),
-                      "shadowColor": hex color,
-                      "blendMode": "normal", "screen", or "add" (use "screen" for glowing overlapping digits).
+                    BATTERY / EARBUDS RINGS & BARS: Include "progressItems": [{"style":"ring"|"bar","source":"battery"|"bt_battery","x":0.05-0.95,"y":0.05-0.95,"w":0.1-0.9,"h":0.04-0.25,"strokeWidth":10-35,"fillColor":hex,"trackColor":hex,"alpha":255}].
+
+                    QUICK CONTROLS: Include "controls": [{"action":"wifi"|"bluetooth"|"torch"|"sound"|"settings","label":"Wi-Fi","icon":"📶","x":0.05-0.95,"y":0.05-0.95,"w":0.18-0.45,"h":0.3-0.7,"bgColor":hex,"activeColor":hex,"textColor":hex,"radius":24}].
+
+                    SHAPES: optional "shapes": [{"shape":"circle"|"rect"|"line","x":0-1,"y":0-1,"w":0.01-1,"h":0.01-1,"color":hex,"alpha":0-255,"radius":0-40,"glowRadius":0-35,"glowColor":hex}].
+
+                    ELEMENTS: array of visible text elements with:
+                      "type": "time"|"date"|"battery"|"battery_status"|"bt_name"|"bt_battery"|"text",
+                      "text": format like "hh:mm", "EEE, MMM d", "%d%%", or exact text,
+                      "x": 0.02-0.98, "y": 0.05-0.98, "size": 0.05-0.90,
+                      "color": hex, "color2": optional vertical gradient hex (or ""),
+                      "alpha": 0-255, "align": "left"|"center"|"right",
+                      "fontName": Google Font ("Orbitron","Fredoka","Rubik","Montserrat","Bebas Neue","DotGothic16","Playfair Display","Caveat"),
+                      "fontWeight": 400-900, "bold": true/false, "letterSpacing": -0.15 to 0.4, "rotation": -45 to 45,
+                      "glowRadius": 0-35, "glowColor": hex, "strokeWidth": 0-25, "strokeColor": hex,
+                      "shadowDx": -20 to 20, "shadowDy": -20 to 20, "shadowColor": hex, "blendMode": "normal"|"screen"|"add".
                 """.trimIndent()
 
                 val parts = JSONArray()
@@ -513,15 +503,17 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val systemInstruction = """
-                    You are an elite Android Canvas widget designer. Create 3 distinctly different, stunning widget designs for the user's request.
+                    You are an elite Android Canvas widget designer. Create 3 distinctly different, stunning widget designs for the user's request (supports Clocks, Battery Rings/Bars, Bluetooth Earbuds, and Quick Controls).
                     Return ONLY a raw JSON ARRAY of 3 objects (no markdown, no code fences).
-                    Each object uses the Universal Canvas format:
-                    "bgType" ("solid", "gradient", "transparent"),
-                    "stylePreset" ("minimal", "orb", "neon", "glass"),
+                    Each object uses:
+                    "bgType" ("solid"|"gradient"|"transparent"), "stylePreset" ("minimal"|"orb"|"neon"|"glass"),
                     "bgColor", "bgColor2", "borderColor", "alpha" (180-255), "radius" (0-70),
+                    "quickAction": "" or ("wifi"|"bluetooth"|"torch"|"sound"|"settings"),
                     "analogClock": optional {"enabled":true,"cx":0.5,"cy":0.5,"radius":0.42,"dialColor":hex,"dialAlpha":255,"ringColor":hex,"ringWidth":6,"tickStyle":"lines"|"dots"|"minimal4"|"none","tickColor":hex,"hourHandColor":hex,"minuteHandColor":hex,"centerDotColor":hex,"handStyle":"rounded"|"sharp"},
+                    "progressItems": optional array of {"style":"ring"|"bar","source":"battery"|"bt_battery","x":0.05-0.95,"y":0.05-0.95,"w":0.1-0.9,"h":0.04-0.25,"strokeWidth":12-30,"fillColor":hex,"trackColor":hex,"alpha":255},
+                    "controls": optional array of {"action":"wifi"|"bluetooth"|"torch"|"sound"|"settings","label":"Flash","icon":"🔦","x":0.05-0.95,"y":0.05-0.95,"w":0.2-0.45,"h":0.35-0.7,"bgColor":hex,"activeColor":hex,"textColor":hex,"radius":24},
                     "shapes": optional array of {"shape":"circle"|"rect"|"line","x","y","w","h","color","alpha","radius","glowRadius","glowColor"},
-                    "elements": array of {"type":"time"|"date"|"battery"|"text","text","x","y" (vertical center 0.5=middle),"size" (0.06-0.88),"color","color2" (optional gradient hex),"alpha" (180-255),"align","fontName" (real Google Font like "DotGothic16","Silkscreen","Orbitron","Fredoka","Rubik","Caveat","Playfair Display","Bebas Neue"),"fontWeight" (400-900),"bold","letterSpacing" (-0.12 to 0.3),"rotation","glowRadius" (0-30),"glowColor","strokeWidth" (0-20),"strokeColor","shadowDx" (-15 to 15),"shadowDy" (-15 to 15),"shadowColor","blendMode" ("normal"|"screen")}.
+                    "elements": array of {"type":"time"|"date"|"battery"|"battery_status"|"bt_name"|"bt_battery"|"text","text","x","y","size" (0.06-0.88),"color","color2","alpha","align","fontName","fontWeight","bold","letterSpacing","rotation","glowRadius","glowColor","strokeWidth","strokeColor","shadowDx","shadowDy","shadowColor","blendMode"}.
                     User request: $userPrompt
                 """.trimIndent()
 
