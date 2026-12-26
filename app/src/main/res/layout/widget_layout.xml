@@ -12,16 +12,4 @@
         android:layout_height="match_parent"
         android:scaleType="fitXY" />
 
-    <!-- Top-Right Pencil Edit Button -->
-    <TextView
-        android:id="@+id/widgetEditBtn"
-        android:layout_width="28dp"
-        android:layout_height="28dp"
-        android:layout_gravity="top|end"
-        android:layout_margin="10dp"
-        android:gravity="center"
-        android:text="✏️"
-        android:textSize="13sp"
-        android:alpha="0.8" />
-
 </FrameLayout>
