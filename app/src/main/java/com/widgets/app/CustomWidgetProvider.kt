@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.graphics.*
+import android.view.View
 import android.widget.RemoteViews
 
 class CustomWidgetProvider : AppWidgetProvider() {
@@ -29,18 +30,55 @@ class CustomWidgetProvider : AppWidgetProvider() {
             val config = WidgetPrefs.load(context)
             val views = RemoteViews(context.packageName, R.layout.widget_layout)
 
-            views.setTextViewText(R.id.widgetTitle, config.title)
-            views.setTextViewText(R.id.widgetBody, config.body)
+            // Hide all font variants first
+            val allIds = listOf(
+                R.id.clockModern, R.id.clockHandwriting, R.id.clockDigital, R.id.clockSerif,
+                R.id.titleModern, R.id.titleHandwriting, R.id.titleDigital, R.id.titleSerif,
+                R.id.bodyModern, R.id.bodyHandwriting, R.id.bodyDigital, R.id.bodySerif
+            )
+            for (id in allIds) {
+                views.setViewVisibility(id, View.GONE)
+            }
 
             val txtColor = try { Color.parseColor(config.textColor) } catch (e: Exception) { Color.WHITE }
-            views.setTextColor(R.id.widgetTitle, txtColor)
-            views.setTextColor(R.id.widgetBody, txtColor)
 
-            // Draw rounded & transparent background bitmap
+            val clockId = when (config.fontStyle) {
+                "handwriting" -> R.id.clockHandwriting
+                "digital" -> R.id.clockDigital
+                "serif" -> R.id.clockSerif
+                else -> R.id.clockModern
+            }
+            val titleId = when (config.fontStyle) {
+                "handwriting" -> R.id.titleHandwriting
+                "digital" -> R.id.titleDigital
+                "serif" -> R.id.titleSerif
+                else -> R.id.titleModern
+            }
+            val bodyId = when (config.fontStyle) {
+                "handwriting" -> R.id.bodyHandwriting
+                "digital" -> R.id.bodyDigital
+                "serif" -> R.id.bodySerif
+                else -> R.id.bodyModern
+            }
+
+            if (config.widgetType == "clock") {
+                views.setViewVisibility(clockId, View.VISIBLE)
+                views.setTextColor(clockId, txtColor)
+            } else if (config.title.isNotBlank()) {
+                views.setViewVisibility(titleId, View.VISIBLE)
+                views.setTextViewText(titleId, config.title)
+                views.setTextColor(titleId, txtColor)
+            }
+
+            if (config.body.isNotBlank()) {
+                views.setViewVisibility(bodyId, View.VISIBLE)
+                views.setTextViewText(bodyId, config.body)
+                views.setTextColor(bodyId, txtColor)
+            }
+
             val bgBitmap = createRoundedBgBitmap(config.bgColor, config.alpha, config.radius.toFloat())
             views.setImageViewBitmap(R.id.widgetBgImage, bgBitmap)
 
-            // Tapping the widget opens the editor app
             val intent = Intent(context, MainActivity::class.java)
             val pendingIntent = PendingIntent.getActivity(
                 context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
