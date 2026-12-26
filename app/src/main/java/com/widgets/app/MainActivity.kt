@@ -3,10 +3,12 @@ package com.widgets.app
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
@@ -20,10 +22,13 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var previewContainer: FrameLayout
     private lateinit var previewCard: LinearLayout
+    private lateinit var previewClock: TextClock
     private lateinit var previewTitle: TextView
     private lateinit var previewBody: TextView
 
     private lateinit var etPrompt: EditText
+    private lateinit var rgType: RadioGroup
+    private lateinit var rgFont: RadioGroup
     private lateinit var etTitle: EditText
     private lateinit var etBody: EditText
     private lateinit var etBgColor: EditText
@@ -40,10 +45,13 @@ class MainActivity : AppCompatActivity() {
 
         previewContainer = findViewById(R.id.previewContainer)
         previewCard = findViewById(R.id.previewCard)
+        previewClock = findViewById(R.id.previewClock)
         previewTitle = findViewById(R.id.previewTitle)
         previewBody = findViewById(R.id.previewBody)
 
         etPrompt = findViewById(R.id.etPrompt)
+        rgType = findViewById(R.id.rgType)
+        rgFont = findViewById(R.id.rgFont)
         etTitle = findViewById(R.id.etTitle)
         etBody = findViewById(R.id.etBody)
         etBgColor = findViewById(R.id.etBgColor)
@@ -54,8 +62,7 @@ class MainActivity : AppCompatActivity() {
         btnGenerate = findViewById(R.id.btnGenerate)
         btnSave = findViewById(R.id.btnSave)
 
-        val saved = WidgetPrefs.load(this)
-        applyConfigToInputs(saved)
+        applyConfigToInputs(WidgetPrefs.load(this))
         updateLivePreview()
 
         val watcher = object : TextWatcher {
@@ -67,6 +74,9 @@ class MainActivity : AppCompatActivity() {
         etBody.addTextChangedListener(watcher)
         etBgColor.addTextChangedListener(watcher)
         etTextColor.addTextChangedListener(watcher)
+
+        rgType.setOnCheckedChangeListener { _, _ -> updateLivePreview() }
+        rgFont.setOnCheckedChangeListener { _, _ -> updateLivePreview() }
 
         val seekListener = object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) { updateLivePreview() }
@@ -90,14 +100,22 @@ class MainActivity : AppCompatActivity() {
         btnGenerate.setOnClickListener { generateWithAI() }
 
         btnSave.setOnClickListener {
-            val config = currentConfig()
-            WidgetPrefs.save(this, config)
+            WidgetPrefs.save(this, currentConfig())
             refreshHomeScreenWidgets()
-            Toast.makeText(this, "Saved! Add 'Widgets' from your phone's Widget Drawer.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Saved! Your Home Screen Widget is updated.", Toast.LENGTH_LONG).show()
         }
     }
 
     private fun applyConfigToInputs(config: WidgetConfig) {
+        rgType.check(if (config.widgetType == "clock") R.id.rbClock else R.id.rbText)
+        rgFont.check(
+            when (config.fontStyle) {
+                "handwriting" -> R.id.rbFontHandwriting
+                "digital" -> R.id.rbFontDigital
+                "serif" -> R.id.rbFontSerif
+                else -> R.id.rbFontModern
+            }
+        )
         etTitle.setText(config.title)
         etBody.setText(config.body)
         etBgColor.setText(config.bgColor)
@@ -107,7 +125,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun currentConfig(): WidgetConfig {
+        val type = if (rgType.checkedRadioButtonId == R.id.rbClock) "clock" else "text"
+        val font = when (rgFont.checkedRadioButtonId) {
+            R.id.rbFontHandwriting -> "handwriting"
+            R.id.rbFontDigital -> "digital"
+            R.id.rbFontSerif -> "serif"
+            else -> "modern"
+        }
         return WidgetConfig(
+            widgetType = type,
+            fontStyle = font,
             title = etTitle.text.toString(),
             body = etBody.text.toString(),
             bgColor = etBgColor.text.toString().ifBlank { "#1E1E2E" },
@@ -119,21 +146,42 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateLivePreview() {
         val c = currentConfig()
+
+        val typeface = when (c.fontStyle) {
+            "handwriting" -> Typeface.create("cursive", Typeface.NORMAL)
+            "digital" -> Typeface.MONOSPACE
+            "serif" -> Typeface.SERIF
+            else -> Typeface.SANS_SERIF
+        }
+
+        previewClock.typeface = typeface
+        previewTitle.typeface = typeface
+        previewBody.typeface = typeface
+
+        if (c.widgetType == "clock") {
+            previewClock.visibility = View.VISIBLE
+            previewTitle.visibility = View.GONE
+        } else {
+            previewClock.visibility = View.GONE
+            previewTitle.visibility = View.VISIBLE
+        }
+
         previewTitle.text = c.title
         previewBody.text = c.body
+        previewBody.visibility = if (c.body.isBlank()) View.GONE else View.VISIBLE
 
         val txtColor = try { Color.parseColor(c.textColor) } catch (e: Exception) { Color.WHITE }
+        previewClock.setTextColor(txtColor)
         previewTitle.setTextColor(txtColor)
         previewBody.setTextColor(txtColor)
 
         val bgBase = try { Color.parseColor(c.bgColor) } catch (e: Exception) { Color.DKGRAY }
         val bgWithAlpha = Color.argb(c.alpha, Color.red(bgBase), Color.green(bgBase), Color.blue(bgBase))
 
-        val drawable = GradientDrawable().apply {
+        previewCard.background = GradientDrawable().apply {
             setColor(bgWithAlpha)
             cornerRadius = c.radius.toFloat()
         }
-        previewCard.background = drawable
     }
 
     private fun refreshHomeScreenWidgets() {
@@ -171,12 +219,14 @@ class MainActivity : AppCompatActivity() {
 
                 val systemInstruction = """
                     Return ONLY a raw JSON object (no markdown, no code fences) with these exact keys:
-                    "title" (short widget heading),
-                    "body" (widget text content),
-                    "bgColor" (hex color like #1E1E2E),
-                    "textColor" (hex color like #FFFFFF),
-                    "alpha" (integer 100-255 for opacity),
-                    "radius" (integer 0-80 for corner radius).
+                    "widgetType": either "clock" (if user wants a clock/time) or "text",
+                    "fontStyle": one of "modern", "handwriting", "digital", or "serif",
+                    "title": short heading (leave empty "" if widgetType is "clock"),
+                    "body": short subtitle, quote, or message (can be "" for a minimal clock),
+                    "bgColor": hex color like #1E1E2E,
+                    "textColor": hex color like #FFFFFF,
+                    "alpha": integer 100-255 for opacity,
+                    "radius": integer 0-80 for corner radius.
                     User request: $userPrompt
                 """.trimIndent()
 
@@ -212,7 +262,9 @@ class MainActivity : AppCompatActivity() {
 
                 val json = JSONObject(rawText)
                 val newConfig = WidgetConfig(
-                    title = json.optString("title", "AI Widget"),
+                    widgetType = json.optString("widgetType", "text"),
+                    fontStyle = json.optString("fontStyle", "modern"),
+                    title = json.optString("title", ""),
                     body = json.optString("body", ""),
                     bgColor = json.optString("bgColor", "#1E1E2E"),
                     textColor = json.optString("textColor", "#FFFFFF"),
