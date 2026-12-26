@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.*
 import android.os.BatteryManager
-import androidx.core.content.res.ResourcesCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -165,11 +164,11 @@ object FontDownloader {
         if (cached.exists() && cached.length() > 1000) {
             try { return Typeface.createFromFile(cached) } catch (_: Exception) {}
         }
-        return when (fallbackStyle) {
-            "handwriting" -> ResourcesCompat.getFont(context, R.font.handwriting) ?: Typeface.SANS_SERIF
-            "digital" -> ResourcesCompat.getFont(context, R.font.digital) ?: Typeface.MONOSPACE
-            "serif" -> ResourcesCompat.getFont(context, R.font.luxury) ?: Typeface.SERIF
-            else -> Typeface.SANS_SERIF
+             return when (fallbackStyle) {
+         "handwriting" -> Typeface.create("cursive", Typeface.NORMAL)
+         "digital" -> Typeface.MONOSPACE
+         "serif" -> Typeface.SERIF
+         else -> Typeface.SANS_SERIF
         }
     }
 }
