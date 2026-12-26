@@ -16,36 +16,36 @@ import java.util.*
 
 data class WidgetShape(
     val shape: String = "circle",       // "circle", "rect", "line"
-    val x: Float = 0.5f,                // Center X (0.0 - 1.0)
-    val y: Float = 0.5f,                // Center Y (0.0 - 1.0)
-    val w: Float = 0.1f,                // Width ratio (or radius for circle)
-    val h: Float = 0.1f,                // Height ratio
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    val w: Float = 0.1f,
+    val h: Float = 0.1f,
     val color: String = "#FFFFFF",
     val alpha: Int = 255,
-    val radius: Float = 0f,             // Corner radius for rect
+    val radius: Float = 0f,
     val glowRadius: Float = 0f,
     val glowColor: String = "#FFFFFF"
 )
 
 data class WidgetElement(
     val type: String = "text",          // "time", "date", "battery", "text"
-    val text: String = "",              // Static text OR SimpleDateFormat pattern
-    val x: Float = 0.5f,                // 0.0 to 1.0
-    val y: Float = 0.5f,                // 0.0 to 1.0
-    val size: Float = 0.25f,            // 0.04 to 0.95 of widget height
+    val text: String = "",
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    val size: Float = 0.25f,
     val color: String = "#FFFFFF",
-    val alpha: Int = 255,               // 0 to 255 (supports translucent overlapping text)
-    val align: String = "center",       // "left", "center", "right"
+    val alpha: Int = 255,
+    val align: String = "center",
     val fontName: String = "Montserrat",
-    val fontWeight: Int = 700,          // 400 to 900
+    val fontWeight: Int = 700,
     val bold: Boolean = false,
-    val letterSpacing: Float = 0f,      // Negative (-0.15) overlaps letters; positive spreads them
-    val rotation: Float = 0f,           // Degrees (-45 to 45)
-    val glowRadius: Float = 0f,         // 0 to 40 for LED/neon glow
+    val letterSpacing: Float = 0f,
+    val rotation: Float = 0f,
+    val glowRadius: Float = 0f,
     val glowColor: String = "#FFFFFF",
     val strokeWidth: Float = 0f,
     val strokeColor: String = "#000000",
-    val blendMode: String = "normal"    // "normal", "screen", "add"
+    val blendMode: String = "normal"
 )
 
 data class WidgetConfig(
@@ -59,7 +59,7 @@ data class WidgetConfig(
     val fontStyle: String = "custom",
     val shapes: List<WidgetShape> = emptyList(),
     val elements: List<WidgetElement> = listOf(
-        WidgetElement("time", "hh:mm", 0.5f, 0.65f, 0.55f, "#FFFFFF", 255, "center", "Orbitron", 700, true)
+        WidgetElement("time", "hh:mm", 0.5f, 0.5f, 0.55f, "#FFFFFF", 255, "center", "Orbitron", 700, true)
     )
 )
 
@@ -222,7 +222,6 @@ object FontDownloader {
         if (file.exists() && file.length() > 1000) return file
 
         val encoded = URLEncoder.encode(fontName.trim(), "UTF-8")
-        // Try exact requested weight first, then fall back to default family
         val urlsToTry = listOf(
             "https://fonts.googleapis.com/css2?family=$encoded:wght@$weight",
             "https://fonts.googleapis.com/css2?family=$encoded"
@@ -285,7 +284,7 @@ object WidgetRenderer {
         // 1. Background
         val photoFile = WidgetPrefs.getPhotoBgFile(context)
         when (config.bgType) {
-            "transparent" -> { /* Leave completely transparent */ }
+            "transparent" -> {}
             "photo" -> {
                 if (photoFile.exists()) {
                     val photoBmp = BitmapFactory.decodeFile(photoFile.absolutePath)
@@ -311,7 +310,6 @@ object WidgetRenderer {
             }
         }
 
-        // Optional Preset Overlay Effects
         val borderBase = safeColor(config.borderColor, "#FFFFFF", 255)
         when (config.stylePreset) {
             "orb" -> {
@@ -344,7 +342,7 @@ object WidgetRenderer {
             }
         }
 
-        // 2. Universal Vector Shapes (glowing dots, dividers, cards)
+        // 2. Universal Vector Shapes
         for (s in config.shapes) {
             val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = safeColor(s.color, "#FFFFFF", s.alpha)
@@ -369,7 +367,7 @@ object WidgetRenderer {
             }
         }
 
-        // 3. Universal Typography Elements
+        // 3. Universal Typography Elements (Vertically Centered)
         val now = Date()
         val battery = getBatteryPercent(context)
 
@@ -414,7 +412,7 @@ object WidgetRenderer {
             }
 
             val tx = width * el.x
-            val ty = height * el.y
+            val ty = (height * el.y) - ((paint.descent() + paint.ascent()) / 2f)
 
             canvas.save()
             if (el.rotation != 0f) canvas.rotate(el.rotation, tx, ty)
@@ -434,7 +432,7 @@ object WidgetRenderer {
 
         canvas.restore()
 
-        // 4. Outer Border (only for neon/glass/orb)
+        // 4. Outer Border
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = if (config.stylePreset == "neon") 6f else 3f
