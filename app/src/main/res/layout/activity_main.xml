@@ -54,17 +54,9 @@
 
         <!-- AI Section -->
         <EditText
-            android:id="@+id/etApiKey"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="Gemini API Key (saved automatically)"
-            android:inputType="textPassword" />
-
-        <EditText
             android:id="@+id/etPrompt"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
             android:hint="Describe your widget (e.g. Dark neon study quote)"
             android:minLines="2" />
 
