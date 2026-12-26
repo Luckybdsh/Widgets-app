@@ -92,11 +92,7 @@ class MainActivity : AppCompatActivity() {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT)
                 != PackageManager.PERMISSION_GRANTED
             ) {
-                ActivityCompat.requestPermissions(
-                    this,
-                    arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
-                    101
-                )
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 101)
             }
         }
     }
@@ -126,9 +122,7 @@ class MainActivity : AppCompatActivity() {
         val originalParams = activeWidgetPreview.layoutParams
         parent.removeViewAt(index)
 
-        val wrapper = FrameLayout(this).apply {
-            layoutParams = originalParams
-        }
+        val wrapper = FrameLayout(this).apply { layoutParams = originalParams }
         activeWidgetPreview.layoutParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
@@ -200,7 +194,6 @@ class MainActivity : AppCompatActivity() {
             }
 
             val img = ImageView(this).apply {
-                setImageBitmap(WidgetRenderer.createFullPreviewBitmap(this@MainActivity, item))
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 adjustViewBounds = true
                 layoutParams = FrameLayout.LayoutParams(
@@ -214,6 +207,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             card.addView(img)
+            HtmlWidgetRenderer.renderToBitmap(this, item) { bmp -> img.setImageBitmap(bmp) }
 
             val btnPin = makeCircleButton("+", "#16A34A", 40).apply {
                 val lp = FrameLayout.LayoutParams(dp(40), dp(40), Gravity.BOTTOM or Gravity.END)
@@ -256,7 +250,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateActivePreview() {
-        activeWidgetPreview.setImageBitmap(WidgetRenderer.createFullPreviewBitmap(this, activeConfig))
+        HtmlWidgetRenderer.renderToBitmap(this, activeConfig) { bmp ->
+            activeWidgetPreview.setImageBitmap(bmp)
+        }
     }
 
     private fun openEditorSheet() {
@@ -264,7 +260,6 @@ class MainActivity : AppCompatActivity() {
         val view = layoutInflater.inflate(R.layout.dialog_edit_widget, null)
         dialog.setContentView(view)
 
-        val rgFont = view.findViewById<RadioGroup>(R.id.editRgFont)
         val rgStyle = view.findViewById<RadioGroup>(R.id.editRgStyle)
         val seekAlpha = view.findViewById<SeekBar>(R.id.editSeekAlpha)
         val seekRadius = view.findViewById<SeekBar>(R.id.editSeekRadius)
@@ -281,46 +276,27 @@ class MainActivity : AppCompatActivity() {
         seekAlpha.progress = activeConfig.alpha
         seekRadius.progress = activeConfig.radius
 
-        fun applyLiveEdits(overrideFont: Boolean = false) {
+        fun applyLiveEdits() {
             val style = when (rgStyle.checkedRadioButtonId) {
                 R.id.editStyleNeon -> "neon"
                 R.id.editStyleGlass -> "glass"
                 R.id.editStyleMinimal -> "minimal"
                 else -> "orb"
             }
-            val updatedElements = if (overrideFont) {
-                val chosenFont = when (rgFont.checkedRadioButtonId) {
-                    R.id.editFontHand -> "Pacifico"
-                    R.id.editFontDigital -> "Orbitron"
-                    R.id.editFontSerif -> "Playfair Display"
-                    else -> "Montserrat"
-                }
-                activeConfig.elements.map { it.copy(fontName = chosenFont) }
-            } else activeConfig.elements
-
             activeConfig = activeConfig.copy(
                 stylePreset = style,
-                alpha = seekAlpha.progress,
-                radius = seekRadius.progress,
-                elements = updatedElements
+                alpha = seekAlpha.progress.coerceAtLeast(40),
+                radius = seekRadius.progress
             )
-            if (overrideFont) {
-                thread {
-                    FontDownloader.prefetchFonts(this, activeConfig)
-                    runOnUiThread { updateActivePreview() }
-                }
-            } else {
-                updateActivePreview()
-            }
+            updateActivePreview()
         }
 
-        rgFont.setOnCheckedChangeListener { _, _ -> applyLiveEdits(overrideFont = true) }
         rgStyle.setOnCheckedChangeListener { _, _ -> applyLiveEdits() }
 
         val seekListener = object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) { applyLiveEdits() }
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {}
             override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) { applyLiveEdits() }
         }
         seekAlpha.setOnSeekBarChangeListener(seekListener)
         seekRadius.setOnSeekBarChangeListener(seekListener)
@@ -341,7 +317,6 @@ class MainActivity : AppCompatActivity() {
 
         for (option in options) {
             val img = ImageView(this).apply {
-                setImageBitmap(WidgetRenderer.createFullPreviewBitmap(this@MainActivity, option))
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 adjustViewBounds = true
                 setPadding(0, 0, 0, 24)
@@ -352,10 +327,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             galleryContainer.addView(img)
+            HtmlWidgetRenderer.renderToBitmap(this, option) { bmp -> img.setImageBitmap(bmp) }
         }
     }
 
-    private fun uriToBase64AndSaveBg(uri: Uri): Pair<String, String> {
+    private fun uriToBase64(uri: Uri): String {
         val input = contentResolver.openInputStream(uri) ?: throw Exception("Cannot read image")
         val original = BitmapFactory.decodeStream(input)
         input.close()
@@ -371,11 +347,7 @@ class MainActivity : AppCompatActivity() {
 
         val out = ByteArrayOutputStream()
         resized.compress(Bitmap.CompressFormat.JPEG, 88, out)
-        val bytes = out.toByteArray()
-        val uniqueFile = WidgetPrefs.createUniquePhotoBgFile(this)
-        uniqueFile.writeBytes(bytes)
-        WidgetPrefs.getPhotoBgFile(this).writeBytes(bytes)
-        return Pair(Base64.encodeToString(bytes, Base64.NO_WRAP), uniqueFile.absolutePath)
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
     private fun cloneWidgetFromPhoto(uri: Uri) {
@@ -386,11 +358,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnClonePhoto.isEnabled = false
-        btnClonePhoto.text = "📷 Cloning Exact Layout & Vector..."
+        btnClonePhoto.text = "📷 Cloning with HTML/SVG Engine..."
 
         thread {
             try {
-                val (base64Image, savedPhotoPath) = uriToBase64AndSaveBg(uri)
+                val base64Image = uriToBase64(uri)
                 val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
@@ -399,50 +371,24 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val instruction = """
-                    You are an elite universal Android Canvas widget cloner. Recreate ANY widget photo accurately without overlapping elements.
-                    Return ONLY raw JSON (no markdown) with these keys:
-                    "aspectRatio": "square" (1:1), "tall" (portrait), or "wide" (landscape),
-                    "bgType": "solid"|"gradient"|"transparent"|"photo",
-                    "stylePreset": "minimal"|"orb"|"neon"|"glass",
-                    "bgColor": hex, "bgColor2": hex, "borderColor": hex, "alpha": 150-255, "radius": 0-100 (use 55-75 for iOS rounded squares),
-                    "quickAction": "" or ("wifi"|"bluetooth"|"torch"|"sound"|"settings"),
+                    You are an elite UI/SVG engineer. Recreate this widget photo PIXEL-ACCURATELY using self-contained HTML + CSS + inline SVG.
+                    Return ONLY raw JSON (no markdown) with these exact keys:
+                    "aspectRatio": "square" (600x600) if 1:1, "tall" (500x700) if portrait, or "wide" (800x440) if landscape,
+                    "radius": integer 0-90 (use 55-75 for iOS rounded squares),
+                    "quickAction": "" or ("wifi"|"bluetooth"|"torch"|"sound"|"settings") if it's a quick control widget,
+                    "html": complete HTML+CSS+SVG snippet (body is already sized to 100% of the widget).
 
-                    STRICT LAYOUT RULE:
-                    - NEVER place a large vector/graphic on top of text!
-                    - If text is on the LEFT (e.g. "52%", "Charged", "2.5 hours" at x: 0.10-0.14 with align: "left"), place the right-side graphic/bolt at x: 0.72-0.78, w: 0.48-0.58, h: 0.90-1.0 so there is ZERO overlap!
-
-                    1) "vectors": array of vector icons/graphics.
-                       PREFER built-in crisp "iconName" whenever applicable: "bolt", "phone", "watch", "earbuds", "case", "cloud", "sun", "heart", "drop", "flame".
-                       Only write custom "path" (0..100 SVG) if no iconName fits!
-                       {"iconName": "bolt", "path": "", "x": 0.75, "y": 0.52, "w": 0.52, "h": 0.96,
-                        "fillColor": hex, "fillColor2": optional hex,
-                        "trackColor": unfilled silhouette hex (e.g. "#3A3A3C"),
-                        "strokeColor": "", "strokeWidth": 0, "alpha": 255,
-                        "glowRadius": 0-30, "glowColor": hex,
-                        "fillSource": "none"|"battery"|"bt_battery", "fillDir": "bottom"|"left", "wave": true/false}.
-
-                    2) "progressItems": rings, bars, or segmented blocks:
-                       {"style": "ring"|"bar"|"segmented", "source": "battery"|"bt_battery"|"fixed", "fixedValue": 0-100,
-                        "x": 0.05-0.95, "y": 0.05-0.95, "w": 0.1-0.9, "h": 0.04-0.45,
-                        "strokeWidth": 10-35, "segments": 2-10,
-                        "fillColor": hex, "fillColor2": "", "trackColor": hex,
-                        "frameColor": "", "frameWidth": 0-12, "glowRadius": 0-25, "alpha": 255}.
-
-                    3) "analogClock": optional {"enabled":true,"cx":0.5,"cy":0.5,"radius":0.42,"dialColor":hex,"dialAlpha":0-255,"ringColor":hex,"ringWidth":0-20,"tickStyle":"none"|"dots"|"lines"|"minimal4","tickColor":hex,"hourHandColor":hex,"minuteHandColor":hex,"centerDotColor":hex,"handStyle":"rounded"|"sharp"}.
-
-                    4) "controls": optional interactive tiles [{"action":"wifi"|"bluetooth"|"torch"|"sound"|"settings","label":"Wi-Fi","icon":"📶","x":0.5,"y":0.5,"w":0.25,"h":0.4,"bgColor":hex,"activeColor":hex,"textColor":hex,"radius":24}].
-
-                    5) "shapes": optional pills/dividers/circles [{"shape":"circle"|"rect"|"line","x":0-1,"y":0-1,"w":0.01-1,"h":0.01-1,"color":hex,"alpha":0-255,"radius":0-60,"glowRadius":0-35,"glowColor":hex}].
-
-                    6) "elements": array of text items (use \n for multiline):
-                       {"type": "time"|"date"|"battery"|"battery_status"|"charge_eta"|"bt_name"|"bt_battery"|"text",
-                        "text": format like "hh:mm", "%d%%", "%s hours\nfor full charge", or exact label,
-                        "x": 0.02-0.98, "y": 0.05-0.98, "size": 0.04-0.90,
-                        "color": hex, "color2": "", "alpha": 0-255, "align": "left"|"center"|"right",
-                        "fontName": Google Font ("Inter","Montserrat","Rubik","Fredoka","Orbitron","Bebas Neue","DotGothic16","Playfair Display"),
-                        "fontWeight": 400-900, "bold": true/false, "letterSpacing": -0.15 to 0.4, "rotation": -45 to 45,
-                        "glowRadius": 0-35, "glowColor": hex, "strokeWidth": 0-25, "strokeColor": hex,
-                        "shadowDx": -20 to 20, "shadowDy": -20 to 20, "shadowColor": hex, "blendMode": "normal"|"screen"|"add"}.
+                    RULES FOR PERFECT CLONING:
+                    1. Use flexbox/grid or clean absolute positioning so text NEVER overlaps graphics.
+                    2. Use live placeholders instead of hardcoded numbers:
+                       - Time: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}
+                       - Date: {{DATE}}, {{DAY}}
+                       - Battery: {{BATTERY}} (number only, e.g. 52), {{BATTERY_STATUS}} ("Charging"/"Charged"), {{CHARGE_ETA}} ("2.5 hours")
+                       - Bluetooth: {{BT_NAME}}, {{BT_BATTERY}} (number only)
+                       - Analog clock hands: rotate({{HOUR_DEG}}deg) and rotate({{MIN_DEG}}deg)
+                    3. For dynamic battery progress (liquid fills, rings, segmented blocks), use CSS calc() or SVG stroke-dashoffset / clipPath driven by {{BATTERY}}!
+                    4. Use crisp inline <svg> for icons (lightning bolt, phone, watch, earbuds, case, etc.) with exact colors, glows (filter: drop-shadow), and gradients.
+                    5. Do NOT use external image URLs. Everything must be pure CSS + inline SVG.
                 """.trimIndent()
 
                 val parts = JSONArray()
@@ -470,11 +416,7 @@ class MainActivity : AppCompatActivity() {
                     .getJSONObject(0).getString("text")
                     .replace("```json", "").replace("```", "").trim()
 
-                val cloned = WidgetPrefs.fromJson(JSONObject(rawText)).copy(
-                    id = UUID.randomUUID().toString(),
-                    photoPath = savedPhotoPath
-                )
-                FontDownloader.prefetchFonts(this, cloned)
+                val cloned = WidgetPrefs.fromJson(JSONObject(rawText)).copy(id = UUID.randomUUID().toString())
 
                 runOnUiThread {
                     activeConfig = cloned
@@ -522,18 +464,14 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val systemInstruction = """
-                    You are an elite universal Android Canvas widget designer. Create 3 distinctly different, stunning widget designs for ANY user request. NEVER overlap text and graphics.
-                    Return ONLY a raw JSON ARRAY of 3 objects (no markdown).
-                    Each object uses:
-                    "aspectRatio" ("wide"|"square"|"tall"), "bgType" ("solid"|"gradient"|"transparent"), "stylePreset" ("minimal"|"orb"|"neon"|"glass"),
-                    "bgColor", "bgColor2", "borderColor", "alpha" (180-255), "radius" (0-90),
+                    You are an elite UI/SVG widget designer. Create 3 distinctly different, stunning Android widgets for the user's request using pure HTML + CSS + inline SVG.
+                    Return ONLY a raw JSON ARRAY of 3 objects (no markdown). Each object must have:
+                    "aspectRatio": "wide" (800x440), "square" (600x600), or "tall" (500x700),
+                    "radius": integer 30-75,
                     "quickAction": "" or ("wifi"|"bluetooth"|"torch"|"sound"|"settings"),
-                    "vectors": optional array using built-in "iconName" ("bolt","phone","watch","earbuds","case","cloud","sun","heart","drop","flame") or custom "path": {"iconName":"bolt","path":"","x","y","w","h","fillColor","fillColor2","trackColor","strokeColor","strokeWidth","alpha","glowRadius","glowColor","fillSource":"none"|"battery"|"bt_battery","fillDir":"bottom"|"left","wave":true/false},
-                    "progressItems": optional array of {"style":"ring"|"bar"|"segmented","source":"battery"|"bt_battery"|"fixed","fixedValue":0-100,"x","y","w","h","strokeWidth","segments":5,"fillColor","fillColor2","trackColor","frameColor","frameWidth","glowRadius","alpha":255},
-                    "analogClock": optional {"enabled":true,"cx":0.5,"cy":0.5,"radius":0.42,"dialColor":hex,"dialAlpha":255,"ringColor":hex,"ringWidth":6,"tickStyle":"lines"|"dots"|"minimal4"|"none","tickColor":hex,"hourHandColor":hex,"minuteHandColor":hex,"centerDotColor":hex,"handStyle":"rounded"|"sharp"},
-                    "controls": optional array of {"action":"wifi"|"bluetooth"|"torch"|"sound"|"settings","label":"Flash","icon":"🔦","x","y","w","h","bgColor","activeColor","textColor","radius":24},
-                    "shapes": optional array of {"shape":"circle"|"rect"|"line","x","y","w","h","color","alpha","radius","glowRadius","glowColor"},
-                    "elements": array of {"type":"time"|"date"|"battery"|"battery_status"|"charge_eta"|"bt_name"|"bt_battery"|"text","text","x","y","size","color","color2","alpha","align","fontName","fontWeight","bold","letterSpacing","rotation","glowRadius","glowColor","strokeWidth","strokeColor","shadowDx","shadowDy","shadowColor","blendMode"}.
+                    "html": complete self-contained HTML+CSS+SVG using live placeholders:
+                      {{TIME}}, {{TIME_24}}, {{DATE}}, {{DAY}}, {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}, {{BT_NAME}}, {{BT_BATTERY}}, {{HOUR_DEG}}, {{MIN_DEG}}.
+                    No external images. Never overlap text and graphics.
                     User request: $userPrompt
                 """.trimIndent()
 
@@ -556,9 +494,7 @@ class MainActivity : AppCompatActivity() {
                 val jsonArray = JSONArray(rawText)
                 val designs = mutableListOf<WidgetConfig>()
                 for (i in 0 until jsonArray.length()) {
-                    val cfg = WidgetPrefs.fromJson(jsonArray.getJSONObject(i))
-                    FontDownloader.prefetchFonts(this, cfg)
-                    designs.add(cfg)
+                    designs.add(WidgetPrefs.fromJson(jsonArray.getJSONObject(i)))
                 }
 
                 runOnUiThread {
