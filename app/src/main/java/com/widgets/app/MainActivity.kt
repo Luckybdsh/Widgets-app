@@ -206,7 +206,7 @@ class MainActivity : AppCompatActivity() {
         thread {
             try {
                 val base64Image = uriToBase64AndSaveBg(uri)
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey")
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")
@@ -214,25 +214,39 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val instruction = """
-                    You are a precision Android Canvas widget cloner. Analyze this widget photo and recreate its EXACT background, typography, spacing, glow, overlap, and shapes.
+                    You are a precision Android Canvas widget cloner. Analyze this widget photo and recreate its EXACT background, clock type, typography, heavy text styles, spacing, glow, overlap, and shapes.
                     Return ONLY a raw JSON object (no markdown, no code fences) with these exact keys:
                     "bgType": "solid" (for pure black/white/flat color), "gradient" (for multi-color), "transparent", or "photo" (ONLY for complex artwork/photographs),
-                    "stylePreset": "minimal" (use this for clean solid/LED/LCD/StandBy clocks!), "orb", "neon", or "glass",
+                    "stylePreset": "minimal" (use this for clean solid/LED/LCD/StandBy/analog clocks!), "orb", "neon", or "glass",
                     "bgColor": exact primary background hex color (e.g. "#000000" or "#FFFFFF"),
                     "bgColor2": exact secondary gradient hex color (same as bgColor if solid),
                     "borderColor": exact border/glow hex color,
                     "alpha": integer 150-255,
                     "radius": integer 0-80,
+
+                    CRITICAL CLOCK TYPE RULE:
+                    - If the photo shows an ANALOG / NON-TEXT clock (hands, dial, ticks, no digital time digits), include:
+                      "analogClock": {
+                        "enabled": true, "cx": 0.5, "cy": 0.5, "radius": 0.42,
+                        "dialColor": hex, "dialAlpha": 0-255, "ringColor": hex, "ringWidth": 0-20,
+                        "tickStyle": "none"|"dots"|"lines"|"minimal4", "tickColor": hex,
+                        "hourHandColor": hex, "minuteHandColor": hex, "centerDotColor": hex,
+                        "handStyle": "rounded"|"sharp"
+                      }
+                      and leave "elements" as [] (or ONLY include visible date/battery text — NEVER add a digital time element if the clock is analog).
+                    - If it is a digital/text clock, omit "analogClock" or set "enabled": false.
+
                     "shapes": optional JSON array of geometric accents (e.g. glowing colon dots, dividers) with keys:
                       "shape" ("circle", "rect", "line"), "x" (0.0-1.0), "y" (0.0-1.0), "w" (0.01-1.0), "h" (0.01-1.0),
                       "color" (hex), "alpha" (0-255), "radius" (0-40), "glowRadius" (0-35), "glowColor" (hex),
-                    "elements": JSON array of EVERY visible text/clock/date/battery/AM-PM element. Each element MUST have:
+                    "elements": JSON array of visible text/clock/date/battery/AM-PM elements. Each element MUST have:
                       "type": "time", "date", "battery", or "text",
                       "text": SimpleDateFormat like "hh:mm", "HH:mm", "hh", "mm", "a" (AM/PM), "EEE, MMM d", "⚡%d%%", or exact text,
                       "x": exact horizontal position (0.02 to 0.98),
                       "y": exact VERTICAL CENTER of the text (0.50 = exact middle of widget),
                       "size": exact text height ratio (0.05 to 0.90 — use 0.70-0.88 for giant edge-to-edge clocks!),
-                      "color": exact hex color,
+                      "color": exact top/primary hex color,
+                      "color2": secondary bottom hex color for vertical gradient text (or "" if solid),
                       "alpha": 0-255 (use 200-235 for translucent overlapping digits),
                       "align": "left", "center", or "right",
                       "fontName": ONLY use verified Google Fonts from this list:
@@ -249,8 +263,11 @@ class MainActivity : AppCompatActivity() {
                       "rotation": float (-45 to 45 degrees),
                       "glowRadius": float (0 to 35; use 15-28 for glowing LED/neon digits),
                       "glowColor": hex color,
-                      "strokeWidth": float (0 to 12),
+                      "strokeWidth": float (0 to 25; use 6-18 for heavy thick text outlines),
                       "strokeColor": hex color,
+                      "shadowDx": float (-20 to 20; use for 3D/offset drop shadows, else 0),
+                      "shadowDy": float (-20 to 20; use for 3D/offset drop shadows, else 0),
+                      "shadowColor": hex color,
                       "blendMode": "normal", "screen", or "add" (use "screen" for glowing overlapping digits).
                 """.trimIndent()
 
@@ -333,8 +350,9 @@ class MainActivity : AppCompatActivity() {
                     "bgType" ("solid", "gradient", "transparent"),
                     "stylePreset" ("minimal", "orb", "neon", "glass"),
                     "bgColor", "bgColor2", "borderColor", "alpha" (180-255), "radius" (0-70),
+                    "analogClock": optional {"enabled":true,"cx":0.5,"cy":0.5,"radius":0.42,"dialColor":hex,"dialAlpha":255,"ringColor":hex,"ringWidth":6,"tickStyle":"lines"|"dots"|"minimal4"|"none","tickColor":hex,"hourHandColor":hex,"minuteHandColor":hex,"centerDotColor":hex,"handStyle":"rounded"|"sharp"},
                     "shapes": optional array of {"shape":"circle"|"rect"|"line","x","y","w","h","color","alpha","radius","glowRadius","glowColor"},
-                    "elements": array of {"type":"time"|"date"|"battery"|"text","text","x","y" (vertical center 0.5=middle),"size" (0.06-0.88),"color","alpha" (180-255),"align","fontName" (real Google Font like "DotGothic16","Silkscreen","Orbitron","Fredoka","Rubik","Caveat","Playfair Display","Bebas Neue"),"fontWeight" (400-900),"bold","letterSpacing" (-0.12 to 0.3),"rotation","glowRadius" (0-30),"glowColor","strokeWidth","strokeColor","blendMode" ("normal"|"screen")}.
+                    "elements": array of {"type":"time"|"date"|"battery"|"text","text","x","y" (vertical center 0.5=middle),"size" (0.06-0.88),"color","color2" (optional gradient hex),"alpha" (180-255),"align","fontName" (real Google Font like "DotGothic16","Silkscreen","Orbitron","Fredoka","Rubik","Caveat","Playfair Display","Bebas Neue"),"fontWeight" (400-900),"bold","letterSpacing" (-0.12 to 0.3),"rotation","glowRadius" (0-30),"glowColor","strokeWidth" (0-20),"strokeColor","shadowDx" (-15 to 15),"shadowDy" (-15 to 15),"shadowColor","blendMode" ("normal"|"screen")}.
                     User request: $userPrompt
                 """.trimIndent()
 
