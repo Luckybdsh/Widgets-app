@@ -70,6 +70,8 @@ data class WidgetElement(
 )
 
 data class WidgetConfig(
+    val id: String = UUID.randomUUID().toString(),
+    val photoPath: String = "",
     val bgType: String = "solid",       // "solid", "gradient", "transparent", "photo"
     val stylePreset: String = "minimal",// "minimal", "orb", "neon", "glass"
     val bgColor: String = "#000000",
@@ -87,9 +89,14 @@ data class WidgetConfig(
 
 object WidgetPrefs {
     private const val PREF_NAME = "widgets_ai_universal_prefs"
+    private const val KEY_ACTIVE = "config_json"
+    private const val KEY_LIBRARY = "widget_library_json"
+    private const val KEY_PENDING_PIN = "pending_pin_json"
 
-    fun save(context: Context, config: WidgetConfig) {
-        val json = JSONObject().apply {
+    fun toJson(config: WidgetConfig): JSONObject {
+        return JSONObject().apply {
+            put("id", config.id)
+            put("photoPath", config.photoPath)
             put("bgType", config.bgType)
             put("stylePreset", config.stylePreset)
             put("bgColor", config.bgColor)
@@ -165,18 +172,98 @@ object WidgetPrefs {
             }
             put("elements", arr)
         }
+    }
+
+    fun save(context: Context, config: WidgetConfig) {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .edit().putString("config_json", json.toString()).apply()
+            .edit().putString(KEY_ACTIVE, toJson(config).toString()).apply()
     }
 
     fun load(context: Context): WidgetConfig {
         val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getString("config_json", null) ?: return WidgetConfig()
+            .getString(KEY_ACTIVE, null) ?: return WidgetConfig()
         return try {
             fromJson(JSONObject(raw))
         } catch (e: Exception) {
             WidgetConfig()
         }
+    }
+
+    // --- Per Home Screen Widget ID Storage ---
+    fun hasConfigForWidgetId(context: Context, appWidgetId: Int): Boolean {
+        return context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .contains("widget_$appWidgetId")
+    }
+
+    fun saveForWidgetId(context: Context, appWidgetId: Int, config: WidgetConfig) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putString("widget_$appWidgetId", toJson(config).toString()).apply()
+    }
+
+    fun loadForWidgetId(context: Context, appWidgetId: Int): WidgetConfig {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString("widget_$appWidgetId", null) ?: return load(context)
+        return try {
+            fromJson(JSONObject(raw))
+        } catch (e: Exception) {
+            load(context)
+        }
+    }
+
+    fun deleteForWidgetId(context: Context, appWidgetId: Int) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().remove("widget_$appWidgetId").apply()
+    }
+
+    // --- Pending Pin Storage (used when user taps + to add a new widget) ---
+    fun savePendingPin(context: Context, config: WidgetConfig) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_PENDING_PIN, toJson(config).toString()).apply()
+    }
+
+    fun consumePendingPin(context: Context): WidgetConfig? {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_PENDING_PIN, null) ?: return null
+        prefs.edit().remove(KEY_PENDING_PIN).apply()
+        return try {
+            fromJson(JSONObject(raw))
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    // --- Widget Library Storage ---
+    fun loadLibrary(context: Context): MutableList<WidgetConfig> {
+        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LIBRARY, null) ?: return mutableListOf()
+        val list = mutableListOf<WidgetConfig>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                list.add(fromJson(arr.getJSONObject(i)))
+            }
+        } catch (_: Exception) {}
+        return list
+    }
+
+    fun saveLibrary(context: Context, list: List<WidgetConfig>) {
+        val arr = JSONArray()
+        for (item in list) arr.put(toJson(item))
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_LIBRARY, arr.toString()).apply()
+    }
+
+    fun addToLibrary(context: Context, config: WidgetConfig) {
+        val list = loadLibrary(context)
+        list.removeAll { it.id == config.id }
+        list.add(0, config)
+        saveLibrary(context, list)
+    }
+
+    fun removeFromLibrary(context: Context, id: String) {
+        val list = loadLibrary(context)
+        list.removeAll { it.id == id }
+        saveLibrary(context, list)
     }
 
     fun fromJson(obj: JSONObject): WidgetConfig {
@@ -256,368 +343,4 @@ object WidgetPrefs {
             }
         }
 
-        val finalElements = if (els.isNotEmpty() || analogClock != null) els else WidgetConfig().elements
-
-        return WidgetConfig(
-            bgType = obj.optString("bgType", if (obj.optBoolean("usePhotoBg", false)) "photo" else "solid"),
-            stylePreset = obj.optString("stylePreset", "minimal"),
-            bgColor = obj.optString("bgColor", "#000000"),
-            bgColor2 = obj.optString("bgColor2", obj.optString("bgColor", "#000000")),
-            borderColor = obj.optString("borderColor", "#FFFFFF"),
-            alpha = obj.optInt("alpha", 255).coerceIn(0, 255),
-            radius = obj.optInt("radius", 40).coerceIn(0, 80),
-            fontStyle = obj.optString("fontStyle", "custom"),
-            analogClock = analogClock,
-            shapes = shapes,
-            elements = finalElements
-        )
-    }
-
-    fun getPhotoBgFile(context: Context): File = File(context.filesDir, "cloned_bg.jpg")
-}
-
-object FontDownloader {
-    fun prefetchFonts(context: Context, config: WidgetConfig) {
-        for (el in config.elements) {
-            if (el.fontName.isNotBlank()) {
-                downloadFontIfNeeded(context, el.fontName, el.fontWeight)
-            }
-        }
-    }
-
-    private fun cacheFile(context: Context, fontName: String, weight: Int): File {
-        val safeName = fontName.replace(Regex("[^a-zA-Z0-9]"), "_").lowercase()
-        val dir = File(context.cacheDir, "fonts").apply { mkdirs() }
-        return File(dir, "${safeName}_${weight}.ttf")
-    }
-
-    fun downloadFontIfNeeded(context: Context, fontName: String, weight: Int = 700): File? {
-        val file = cacheFile(context, fontName, weight)
-        if (file.exists() && file.length() > 1000) return file
-
-        val encoded = URLEncoder.encode(fontName.trim(), "UTF-8")
-        val urlsToTry = listOf(
-            "https://fonts.googleapis.com/css2?family=$encoded:wght@$weight",
-            "https://fonts.googleapis.com/css2?family=$encoded"
-        )
-
-        for (u in urlsToTry) {
-            try {
-                val conn = (URL(u).openConnection() as HttpURLConnection).apply {
-                    setRequestProperty("User-Agent", "Java/17")
-                    connectTimeout = 5000
-                    readTimeout = 5000
-                }
-                if (conn.responseCode !in 200..299) continue
-                val css = conn.inputStream.bufferedReader().readText()
-                val match = Regex("url\\((https://[^)]+\\.ttf)\\)").find(css) ?: continue
-                URL(match.groupValues[1]).openStream().use { input ->
-                    file.outputStream().use { output -> input.copyTo(output) }
-                }
-                if (file.exists() && file.length() > 1000) return file
-            } catch (_: Exception) {
-                continue
-            }
-        }
-        return null
-    }
-
-    fun loadTypeface(context: Context, fontName: String, weight: Int, fallbackStyle: String): Typeface {
-        val cached = cacheFile(context, fontName, weight)
-        if (cached.exists() && cached.length() > 1000) {
-            try { return Typeface.createFromFile(cached) } catch (_: Exception) {}
-        }
-        return when (fallbackStyle) {
-            "handwriting" -> Typeface.create("cursive", Typeface.NORMAL)
-            "digital" -> Typeface.MONOSPACE
-            "serif" -> Typeface.SERIF
-            else -> Typeface.SANS_SERIF
-        }
-    }
-}
-
-object WidgetRenderer {
-    fun getBatteryPercent(context: Context): Int {
-        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-        return if (level >= 0 && scale > 0) (level * 100) / scale else 100
-    }
-
-    fun createFullPreviewBitmap(context: Context, config: WidgetConfig, width: Int = 800, height: Int = 440): Bitmap {
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val pad = 6f
-        val rect = RectF(pad, pad, width - pad, height - pad)
-        val r = config.radius.toFloat() * 1.8f
-
-        val clipPath = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
-        canvas.save()
-        canvas.clipPath(clipPath)
-
-        // 1. Background
-        val photoFile = WidgetPrefs.getPhotoBgFile(context)
-        when (config.bgType) {
-            "transparent" -> {}
-            "photo" -> {
-                if (photoFile.exists()) {
-                    val photoBmp = BitmapFactory.decodeFile(photoFile.absolutePath)
-                    if (photoBmp != null) {
-                        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = config.alpha }
-                        canvas.drawBitmap(photoBmp, null, rect, p)
-                    }
-                }
-            }
-            "solid" -> {
-                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = safeColor(config.bgColor, "#000000", config.alpha)
-                }
-                canvas.drawRoundRect(rect, r, r, p)
-            }
-            else -> {
-                val c1 = safeColor(config.bgColor, "#1A103C", config.alpha)
-                val c2 = safeColor(config.bgColor2, "#3B1D5E", config.alpha)
-                val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(), c1, c2, Shader.TileMode.CLAMP)
-                }
-                canvas.drawRoundRect(rect, r, r, bgPaint)
-            }
-        }
-
-        val borderBase = safeColor(config.borderColor, "#FFFFFF", 255)
-        when (config.stylePreset) {
-            "orb" -> {
-                val orb1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = RadialGradient(
-                        width * 0.85f, height * 0.2f, width * 0.45f,
-                        Color.argb(120, Color.red(borderBase), Color.green(borderBase), Color.blue(borderBase)),
-                        Color.TRANSPARENT, Shader.TileMode.CLAMP
-                    )
-                }
-                canvas.drawRect(rect, orb1)
-            }
-            "glass" -> {
-                val sheen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = LinearGradient(
-                        0f, 0f, 0f, height * 0.6f,
-                        Color.argb(65, 255, 255, 255),
-                        Color.TRANSPARENT, Shader.TileMode.CLAMP
-                    )
-                }
-                canvas.drawRect(rect, sheen)
-            }
-            "neon" -> {
-                val innerGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 22f
-                    color = Color.argb(75, Color.red(borderBase), Color.green(borderBase), Color.blue(borderBase))
-                }
-                canvas.drawRoundRect(rect, r, r, innerGlow)
-            }
-        }
-
-        // 2. Universal Vector Shapes
-        for (s in config.shapes) {
-            val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = safeColor(s.color, "#FFFFFF", s.alpha)
-                if (s.glowRadius > 0f) {
-                    setShadowLayer(s.glowRadius, 0f, 0f, safeColor(s.glowColor, s.color, 255))
-                }
-            }
-            val cx = width * s.x
-            val cy = height * s.y
-            when (s.shape) {
-                "circle" -> canvas.drawCircle(cx, cy, height * s.w * 0.5f, sp)
-                "line" -> {
-                    sp.strokeWidth = (height * s.h).coerceAtLeast(2f)
-                    val halfW = width * s.w * 0.5f
-                    canvas.drawLine(cx - halfW, cy, cx + halfW, cy, sp)
-                }
-                else -> {
-                    val halfW = width * s.w * 0.5f
-                    val halfH = height * s.h * 0.5f
-                    canvas.drawRoundRect(RectF(cx - halfW, cy - halfH, cx + halfW, cy + halfH), s.radius, s.radius, sp)
-                }
-            }
-        }
-
-        // 3. Analog / Non-Text Clock
-        config.analogClock?.takeIf { it.enabled }?.let { ac ->
-            val cx = width * ac.cx
-            val cy = height * ac.cy
-            val rad = height * ac.radius
-
-            if (ac.dialAlpha > 0) {
-                val dialPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = safeColor(ac.dialColor, "#111111", ac.dialAlpha)
-                }
-                canvas.drawCircle(cx, cy, rad, dialPaint)
-            }
-
-            if (ac.ringWidth > 0f) {
-                val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = ac.ringWidth
-                    color = safeColor(ac.ringColor, "#FFFFFF", 255)
-                }
-                canvas.drawCircle(cx, cy, rad, ringPaint)
-            }
-
-            if (ac.tickStyle != "none") {
-                val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = safeColor(ac.tickColor, "#FFFFFF", 220)
-                    strokeCap = Paint.Cap.ROUND
-                }
-                val count = if (ac.tickStyle == "minimal4") 4 else 12
-                for (i in 0 until count) {
-                    val angle = Math.toRadians((i * (360.0 / count)) - 90.0)
-                    val cosA = Math.cos(angle).toFloat()
-                    val sinA = Math.sin(angle).toFloat()
-                    if (ac.tickStyle == "dots") {
-                        canvas.drawCircle(cx + cosA * (rad * 0.84f), cy + sinA * (rad * 0.84f), rad * 0.04f, tickPaint)
-                    } else {
-                        tickPaint.strokeWidth = if (i % 3 == 0) rad * 0.045f else rad * 0.025f
-                        canvas.drawLine(
-                            cx + cosA * (rad * 0.78f), cy + sinA * (rad * 0.78f),
-                            cx + cosA * (rad * 0.90f), cy + sinA * (rad * 0.90f),
-                            tickPaint
-                        )
-                    }
-                }
-            }
-
-            val cal = Calendar.getInstance()
-            val hourAngle = ((cal.get(Calendar.HOUR) + cal.get(Calendar.MINUTE) / 60f) * 30f) - 90f
-            val minAngle = (cal.get(Calendar.MINUTE) * 6f) - 90f
-
-            fun drawHand(angleDeg: Float, length: Float, thickness: Float, colorHex: String) {
-                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = safeColor(colorHex, "#FFFFFF", 255)
-                    strokeWidth = thickness
-                    strokeCap = if (ac.handStyle == "sharp") Paint.Cap.BUTT else Paint.Cap.ROUND
-                }
-                val radAngle = Math.toRadians(angleDeg.toDouble())
-                canvas.drawLine(
-                    cx, cy,
-                    cx + Math.cos(radAngle).toFloat() * length,
-                    cy + Math.sin(radAngle).toFloat() * length,
-                    p
-                )
-            }
-
-            drawHand(hourAngle, rad * 0.52f, rad * 0.08f, ac.hourHandColor)
-            drawHand(minAngle, rad * 0.76f, rad * 0.055f, ac.minuteHandColor)
-
-            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = safeColor(ac.centerDotColor, "#FF3B30", 255)
-            }
-            canvas.drawCircle(cx, cy, rad * 0.065f, dotPaint)
-        }
-
-        // 4. Universal Typography Elements (with Heavy Text Styles)
-        val now = Date()
-        val battery = getBatteryPercent(context)
-
-        for (el in config.elements) {
-            val content = when (el.type) {
-                "time" -> {
-                    val fmt = el.text.ifBlank { "hh:mm" }
-                    try { SimpleDateFormat(fmt, Locale.getDefault()).format(now) }
-                    catch (e: Exception) { SimpleDateFormat("hh:mm", Locale.getDefault()).format(now) }
-                }
-                "date" -> {
-                    val fmt = el.text.ifBlank { "EEE, MMM d" }
-                    try { SimpleDateFormat(fmt, Locale.getDefault()).format(now) }
-                    catch (e: Exception) { SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now) }
-                }
-                "battery" -> {
-                    if (el.text.contains("%d")) String.format(el.text, battery)
-                    else "⚡$battery%"
-                }
-                else -> el.text
-            }
-            if (content.isBlank()) continue
-
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = safeColor(el.color, "#FFFFFF", el.alpha)
-                textSize = height * el.size
-                typeface = FontDownloader.loadTypeface(context, el.fontName, el.fontWeight, config.fontStyle)
-                isFakeBoldText = el.bold
-                letterSpacing = el.letterSpacing
-                textAlign = when (el.align) {
-                    "left" -> Paint.Align.LEFT
-                    "right" -> Paint.Align.RIGHT
-                    else -> Paint.Align.CENTER
-                }
-                when (el.blendMode) {
-                    "screen" -> xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
-                    "add" -> xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
-                }
-            }
-
-            val tx = width * el.x
-            val ty = (height * el.y) - ((paint.descent() + paint.ascent()) / 2f)
-
-            if (el.color2.isNotBlank()) {
-                val c1 = safeColor(el.color, "#FFFFFF", el.alpha)
-                val c2 = safeColor(el.color2, el.color, el.alpha)
-                paint.shader = LinearGradient(
-                    tx, ty + paint.ascent(), tx, ty + paint.descent(),
-                    c1, c2, Shader.TileMode.CLAMP
-                )
-            }
-
-            if (el.shadowDx != 0f || el.shadowDy != 0f) {
-                paint.setShadowLayer(
-                    el.glowRadius.coerceAtLeast(2f),
-                    el.shadowDx, el.shadowDy,
-                    safeColor(el.shadowColor, "#000000", 220)
-                )
-            } else if (el.glowRadius > 0f) {
-                paint.setShadowLayer(el.glowRadius, 0f, 0f, safeColor(el.glowColor, el.color, 255))
-            }
-
-            canvas.save()
-            if (el.rotation != 0f) canvas.rotate(el.rotation, tx, ty)
-
-            if (el.strokeWidth > 0f) {
-                val strokePaint = Paint(paint).apply {
-                    style = Paint.Style.STROKE
-                    strokeJoin = Paint.Join.ROUND
-                    strokeWidth = el.strokeWidth * 2f
-                    color = safeColor(el.strokeColor, "#000000", el.alpha)
-                    shader = null
-                    xfermode = null
-                    clearShadowLayer()
-                }
-                canvas.drawText(content, tx, ty, strokePaint)
-            }
-            canvas.drawText(content, tx, ty, paint)
-            canvas.restore()
-        }
-
-        canvas.restore()
-
-        // 5. Outer Border
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = if (config.stylePreset == "neon") 6f else 3f
-            color = when (config.stylePreset) {
-                "neon" -> borderBase
-                "glass" -> Color.argb(140, 255, 255, 255)
-                "orb" -> Color.argb(95, Color.red(borderBase), Color.green(borderBase), Color.blue(borderBase))
-                else -> Color.TRANSPARENT
-            }
-        }
-        if (borderPaint.color != Color.TRANSPARENT) {
-            canvas.drawRoundRect(rect, r, r, borderPaint)
-        }
-
-        return bitmap
-    }
-
-    private fun safeColor(hex: String, fallback: String, alpha: Int): Int {
-        val base = try { Color.parseColor(hex) } catch (e: Exception) { Color.parseColor(fallback) }
-        return Color.argb(alpha.coerceIn(0, 255), Color.red(base), Color.green(base), Color.blue(base))
-    }
-}
+        
