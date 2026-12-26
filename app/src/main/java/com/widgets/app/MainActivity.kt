@@ -26,6 +26,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
@@ -50,14 +51,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navLibraryBtn: TextView
     private var btnRegeneratePreview: TextView? = null
     private var btnAiEditPreview: TextView? = null
+    private var btnUndoPreview: TextView? = null
 
     private var activeConfig: WidgetConfig = WidgetConfig()
+    private val undoStack = ArrayDeque<WidgetConfig>()
     private var lastClonedUri: Uri? = null
     private var lastGeneratedPrompt: String = ""
     private var lastSourceType: String = "" // "clone" or "prompt"
 
     private val pickImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) cloneWidgetFromPhoto(uri, isRegenerate = false)
+    }
+
+    private val pickBgPhotoLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) applyCustomBackgroundPhoto(uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,7 +96,77 @@ class MainActivity : AppCompatActivity() {
 
         btnSave.setOnClickListener {
             WidgetPrefs.save(this, activeConfig)
-            pinWidgetToHomeScreen(activeConfig)
+            val updatedCount = syncMatchingHomeScreenWidgets(activeConfig)
+            if (updatedCount > 0) {
+                Toast.makeText(this, "Updated $updatedCount widget(s) on your Home Screen!", Toast.LENGTH_SHORT).show()
+            } else {
+                pinWidgetToHomeScreen(activeConfig)
+            }
+        }
+    }
+
+    private fun pushUndoState() {
+        undoStack.addLast(activeConfig)
+        if (undoStack.size > 15) undoStack.removeFirst()
+        updateUndoButtonVisibility()
+    }
+
+    private fun performUndo() {
+        if (undoStack.isEmpty()) return
+        activeConfig = undoStack.removeLast()
+        WidgetPrefs.save(this, activeConfig)
+        updateActivePreview()
+        updateUndoButtonVisibility()
+        Toast.makeText(this, "Undid last change", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun updateUndoButtonVisibility() {
+        btnUndoPreview?.visibility = if (undoStack.isNotEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun syncMatchingHomeScreenWidgets(config: WidgetConfig): Int {
+        val manager = AppWidgetManager.getInstance(this)
+        val ids = manager.getAppWidgetIds(ComponentName(this, CustomWidgetProvider::class.java))
+        val matched = WidgetPrefs.updateMatchingHomeWidgets(this, config, ids)
+        for (wid in matched) {
+            CustomWidgetProvider.updateAppWidget(this, manager, wid)
+        }
+        return matched.size
+    }
+
+    private fun applyCustomBackgroundPhoto(uri: Uri) {
+        thread {
+            try {
+                val input = contentResolver.openInputStream(uri) ?: throw Exception("Cannot read photo")
+                val original = BitmapFactory.decodeStream(input)
+                input.close()
+
+                val maxDim = 900
+                val scale = minOf(maxDim.toFloat() / original.width, maxDim.toFloat() / original.height, 1f)
+                val resized = Bitmap.createScaledBitmap(
+                    original,
+                    (original.width * scale).toInt().coerceAtLeast(1),
+                    (original.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+
+                val outFile = File(filesDir, "bg_photo_${System.currentTimeMillis()}.jpg")
+                outFile.outputStream().use { resized.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                resized.recycle()
+
+                runOnUiThread {
+                    pushUndoState()
+                    activeConfig = activeConfig.copy(bgPhotoPath = outFile.absolutePath)
+                    WidgetPrefs.save(this, activeConfig)
+                    updateActivePreview()
+                    syncMatchingHomeScreenWidgets(activeConfig)
+                    Toast.makeText(this, "Background photo applied!", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Photo Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
@@ -125,7 +202,7 @@ class MainActivity : AppCompatActivity() {
 
         val libInner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(24), dp(18), dp(24))
+            setPadding(dp(14), dp(22), dp(14), dp(24))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -143,7 +220,7 @@ class MainActivity : AppCompatActivity() {
             text = "Tap a widget to edit, or tap + to place on your Home Screen."
             setTextColor(Color.parseColor("#9CA3AF"))
             textSize = 13f
-            setPadding(0, dp(4), 0, dp(18))
+            setPadding(0, dp(4), 0, dp(16))
         }
 
         libraryContainer = LinearLayout(this).apply {
@@ -280,6 +357,24 @@ class MainActivity : AppCompatActivity() {
         )
         wrapper.addView(activeWidgetPreview)
 
+        // Undo button (↶) top-left (hidden until there's an edit to undo)
+        val btnUndo = makeActionBadge(
+            symbol = "↶",
+            bgColorHex = "#D918181B",
+            textColorHex = "#FFFFFF",
+            strokeColorHex = "#55FFFFFF",
+            sizeDp = 38,
+            textSp = 19f
+        ).apply {
+            val lp = FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP or Gravity.START)
+            lp.setMargins(dp(12), dp(12), 0, 0)
+            layoutParams = lp
+            visibility = View.GONE
+            setOnClickListener { performUndo() }
+        }
+        btnUndoPreview = btnUndo
+        wrapper.addView(btnUndo)
+
         // AI Edit pill button (bottom-left)
         val btnAiEdit = TextView(this).apply {
             text = "✨ AI Edit"
@@ -337,12 +432,10 @@ class MainActivity : AppCompatActivity() {
             lp.setMargins(0, 0, dp(12), dp(12))
             layoutParams = lp
             setOnClickListener {
-                val savedCopy = activeConfig.copy(id = UUID.randomUUID().toString())
-                activeConfig = savedCopy
                 WidgetPrefs.save(this@MainActivity, activeConfig)
                 WidgetPrefs.addToLibrary(this@MainActivity, activeConfig)
                 refreshLibraryUI()
-                Toast.makeText(this@MainActivity, "Added to Library!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Saved to Library!", Toast.LENGTH_SHORT).show()
             }
         }
         wrapper.addView(btnPlus)
@@ -356,7 +449,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val input = EditText(this).apply {
-            hint = "e.g. Make text neon green, add date at bottom..."
+            hint = "e.g. Make text neon green, add RAM % at bottom..."
             minLines = 2
             maxLines = 4
             setTextColor(Color.WHITE)
@@ -432,7 +525,7 @@ class MainActivity : AppCompatActivity() {
                     "html": the updated single root <div style="width:100%;height:100%;..."> (no <html>/<head>/<body> tags).
 
                     RULES:
-                    - Keep live placeholders intact: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}, {{DATE}}, {{DAY}}, {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}, {{BT_NAME}}, {{BT_BATTERY}}, {{HOUR_DEG}}, {{MIN_DEG}}.
+                    - Keep live placeholders intact: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}, {{DATE}}, {{DAY}}, {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}, {{BT_NAME}}, {{BT_BATTERY}}, {{HOUR_DEG}}, {{MIN_DEG}}, {{RAM_USED}}, {{RAM_TOTAL}}, {{RAM_PCT}}, {{STORAGE_FREE}}, {{STORAGE_TOTAL}}, {{STORAGE_PCT}}, {{NEXT_ALARM}}.
                     - No external images or fonts. Keep comfortable padding so nothing clips or overlaps.
                 """.trimIndent()
 
@@ -460,18 +553,21 @@ class MainActivity : AppCompatActivity() {
                 val edited = WidgetPrefs.fromJson(JSONObject(rawText)).copy(
                     id = currentSnapshot.id,
                     stylePreset = currentSnapshot.stylePreset,
-                    alpha = currentSnapshot.alpha
+                    alpha = currentSnapshot.alpha,
+                    bgPhotoPath = currentSnapshot.bgPhotoPath
                 )
 
                 runOnUiThread {
+                    pushUndoState()
                     activeConfig = edited
                     updateActivePreview()
                     WidgetPrefs.save(this, activeConfig)
+                    syncMatchingHomeScreenWidgets(activeConfig)
                     btnAiEditPreview?.isEnabled = true
                     btnAiEditPreview?.text = "✨ AI Edit"
                     btnGenerate.isEnabled = true
                     btnClonePhoto.isEnabled = true
-                    Toast.makeText(this, "Widget updated! Tap + to save to Library.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Widget updated! Tap ↶ to undo.", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -532,68 +628,97 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        for (item in library) {
-            val card = FrameLayout(this).apply {
-                val lp = LinearLayout.LayoutParams(
+        // 2-Column Grid Layout
+        for (i in library.indices step 2) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-                lp.setMargins(0, 0, 0, dp(18))
-                layoutParams = lp
+                ).apply { setMargins(0, 0, 0, dp(12)) }
             }
 
-            val img = ImageView(this).apply {
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                adjustViewBounds = true
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT
-                )
-                setOnClickListener {
-                    activeConfig = item
-                    updateActivePreview()
-                    selectTab(isLibrary = false)
-                    Toast.makeText(this@MainActivity, "Loaded into preview!", Toast.LENGTH_SHORT).show()
+            row.addView(buildLibraryCard(library[i], isLeft = true))
+
+            if (i + 1 < library.size) {
+                row.addView(buildLibraryCard(library[i + 1], isLeft = false))
+            } else {
+                val spacer = View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, 1, 1f).apply {
+                        setMargins(dp(6), 0, 0, 0)
+                    }
                 }
+                row.addView(spacer)
             }
-            card.addView(img)
-            HtmlWidgetRenderer.renderToBitmap(this, item) { bmp -> img.setImageBitmap(bmp) }
-
-            val btnPin = makeActionBadge(
-                symbol = "+",
-                bgColorHex = "#10B981",
-                textColorHex = "#FFFFFF",
-                strokeColorHex = "#55FFFFFF",
-                sizeDp = 38,
-                textSp = 22f
-            ).apply {
-                val lp = FrameLayout.LayoutParams(dp(38), dp(38), Gravity.BOTTOM or Gravity.END)
-                lp.setMargins(0, 0, dp(12), dp(12))
-                layoutParams = lp
-                setOnClickListener { pinWidgetToHomeScreen(item) }
-            }
-            card.addView(btnPin)
-
-            val btnDelete = makeActionBadge(
-                symbol = "✕",
-                bgColorHex = "#CC18181B",
-                textColorHex = "#F87171",
-                strokeColorHex = "#44FFFFFF",
-                sizeDp = 32,
-                textSp = 13f
-            ).apply {
-                val lp = FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP or Gravity.END)
-                lp.setMargins(0, dp(12), dp(12), 0)
-                layoutParams = lp
-                setOnClickListener {
-                    WidgetPrefs.removeFromLibrary(this@MainActivity, item.id)
-                    refreshLibraryUI()
-                }
-            }
-            card.addView(btnDelete)
-
-            libraryContainer.addView(card)
+            libraryContainer.addView(row)
         }
+    }
+
+    private fun buildLibraryCard(item: WidgetConfig, isLeft: Boolean): FrameLayout {
+        val card = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(170), 1f).apply {
+                if (isLeft) setMargins(0, 0, dp(6), 0) else setMargins(dp(6), 0, 0, 0)
+            }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.parseColor("#16161D"))
+                setStroke(dp(1), Color.parseColor("#27272A"))
+            }
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+
+        val img = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            setOnClickListener {
+                pushUndoState()
+                activeConfig = item
+                updateActivePreview()
+                selectTab(isLibrary = false)
+                Toast.makeText(this@MainActivity, "Loaded into preview!", Toast.LENGTH_SHORT).show()
+            }
+        }
+        card.addView(img)
+        HtmlWidgetRenderer.renderToBitmap(this, item) { bmp -> img.setImageBitmap(bmp) }
+
+        val btnPin = makeActionBadge(
+            symbol = "+",
+            bgColorHex = "#10B981",
+            textColorHex = "#FFFFFF",
+            strokeColorHex = "#55FFFFFF",
+            sizeDp = 32,
+            textSp = 18f
+        ).apply {
+            val lp = FrameLayout.LayoutParams(dp(32), dp(32), Gravity.BOTTOM or Gravity.END)
+            lp.setMargins(0, 0, dp(4), dp(4))
+            layoutParams = lp
+            setOnClickListener { pinWidgetToHomeScreen(item) }
+        }
+        card.addView(btnPin)
+
+        val btnDelete = makeActionBadge(
+            symbol = "✕",
+            bgColorHex = "#CC18181B",
+            textColorHex = "#F87171",
+            strokeColorHex = "#44FFFFFF",
+            sizeDp = 28,
+            textSp = 11f
+        ).apply {
+            val lp = FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END)
+            lp.setMargins(0, dp(4), dp(4), 0)
+            layoutParams = lp
+            setOnClickListener {
+                WidgetPrefs.removeFromLibrary(this@MainActivity, item.id)
+                refreshLibraryUI()
+            }
+        }
+        card.addView(btnDelete)
+
+        return card
     }
 
     private fun pinWidgetToHomeScreen(config: WidgetConfig) {
@@ -627,6 +752,61 @@ class MainActivity : AppCompatActivity() {
         val seekAlpha = view.findViewById<SeekBar>(R.id.editSeekAlpha)
         val seekRadius = view.findViewById<SeekBar>(R.id.editSeekRadius)
         val btnDone = view.findViewById<Button>(R.id.btnEditDone)
+
+        // Add Custom Background Photo buttons programmatically into the editor sheet
+        val sheetContainer = (btnDone.parent as? LinearLayout)
+        if (sheetContainer != null) {
+            val doneIdx = sheetContainer.indexOfChild(btnDone)
+            val photoRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, dp(12), 0, dp(12)) }
+            }
+
+            val btnPickPhoto = Button(this).apply {
+                text = "🖼️ Background Photo"
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(12).toFloat()
+                    setColor(Color.parseColor("#2563EB"))
+                }
+                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                    setMargins(0, 0, dp(6), 0)
+                }
+                setOnClickListener {
+                    dialog.dismiss()
+                    pickBgPhotoLauncher.launch("image/*")
+                }
+            }
+
+            val btnClearPhoto = Button(this).apply {
+                text = "Clear Photo"
+                textSize = 13f
+                setTextColor(Color.parseColor("#F87171"))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(12).toFloat()
+                    setColor(Color.parseColor("#27272A"))
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(110), dp(42))
+                setOnClickListener {
+                    pushUndoState()
+                    activeConfig = activeConfig.copy(bgPhotoPath = "")
+                    WidgetPrefs.save(this@MainActivity, activeConfig)
+                    updateActivePreview()
+                    syncMatchingHomeScreenWidgets(activeConfig)
+                    Toast.makeText(this@MainActivity, "Background photo removed", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            photoRow.addView(btnPickPhoto)
+            photoRow.addView(btnClearPhoto)
+            sheetContainer.addView(photoRow, doneIdx)
+        }
 
         rgStyle.check(
             when (activeConfig.stylePreset) {
@@ -666,6 +846,10 @@ class MainActivity : AppCompatActivity() {
 
         btnDone.setOnClickListener {
             WidgetPrefs.save(this, activeConfig)
+            val updated = syncMatchingHomeScreenWidgets(activeConfig)
+            if (updated > 0) {
+                Toast.makeText(this, "Synced changes to $updated Home Screen widget(s)!", Toast.LENGTH_SHORT).show()
+            }
             dialog.dismiss()
         }
 
@@ -682,6 +866,7 @@ class MainActivity : AppCompatActivity() {
                 adjustViewBounds = true
                 setPadding(0, 0, 0, 24)
                 setOnClickListener {
+                    pushUndoState()
                     activeConfig = option
                     updateActivePreview()
                     Toast.makeText(this@MainActivity, "Selected! Tap + on preview to save to Library.", Toast.LENGTH_SHORT).show()
@@ -751,10 +936,11 @@ class MainActivity : AppCompatActivity() {
                     STRICT RULES:
                     1. Scale everything cleanly to the exact pixel box (600x600 for square, 800x440 for wide, 500x700 for tall) with comfortable padding (e.g. 36px) so nothing clips or overlaps.
                     2. ALWAYS use live placeholders instead of hardcoded numbers from the screenshot:
-                       - Time: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}
+                       - Time & Alarm: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}, {{NEXT_ALARM}}
                        - Date: {{DATE}}, {{DAY}}
                        - Battery: {{BATTERY}} (number only, e.g. 52), {{BATTERY_STATUS}}, {{CHARGE_ETA}}
                        - Bluetooth: {{BT_NAME}}, {{BT_BATTERY}}
+                       - System: {{RAM_USED}}, {{RAM_TOTAL}}, {{RAM_PCT}}, {{STORAGE_FREE}}, {{STORAGE_TOTAL}}, {{STORAGE_PCT}}
                        - Analog clock hands: rotate({{HOUR_DEG}}deg) and rotate({{MIN_DEG}}deg)
                     3. Use inline <svg> for icons, rings, and liquid fills. No external URLs or external fonts.$retryNote
                 """.trimIndent()
@@ -787,6 +973,7 @@ class MainActivity : AppCompatActivity() {
                 val cloned = WidgetPrefs.fromJson(JSONObject(rawText)).copy(id = UUID.randomUUID().toString())
 
                 runOnUiThread {
+                    pushUndoState()
                     activeConfig = cloned
                     updateActivePreview()
                     WidgetPrefs.save(this, activeConfig)
@@ -845,7 +1032,7 @@ class MainActivity : AppCompatActivity() {
                     "radius": integer 30-75,
                     "quickAction": choose the best tap redirect ("clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|""),
                     "html": a single root <div style="width:100%;height:100%;..."> (no <html>/<head>/<body> tags) using live placeholders:
-                      {{TIME}}, {{TIME_24}}, {{DATE}}, {{DAY}}, {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}, {{BT_NAME}}, {{BT_BATTERY}}, {{HOUR_DEG}}, {{MIN_DEG}}.
+                      {{TIME}}, {{TIME_24}}, {{DATE}}, {{DAY}}, {{NEXT_ALARM}}, {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}, {{BT_NAME}}, {{BT_BATTERY}}, {{RAM_USED}}, {{RAM_TOTAL}}, {{RAM_PCT}}, {{STORAGE_FREE}}, {{STORAGE_TOTAL}}, {{STORAGE_PCT}}, {{HOUR_DEG}}, {{MIN_DEG}}.
                     No external images or fonts. Keep comfortable padding so nothing clips or overlaps.
                     User request: $userPrompt
                 """.trimIndent()
@@ -874,6 +1061,7 @@ class MainActivity : AppCompatActivity() {
 
                 runOnUiThread {
                     if (designs.isNotEmpty()) {
+                        pushUndoState()
                         activeConfig = designs[0]
                         updateActivePreview()
                         showGeneratedGallery(designs)
