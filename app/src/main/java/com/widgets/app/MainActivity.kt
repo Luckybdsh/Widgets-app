@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -48,6 +49,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navHomeBtn: TextView
     private lateinit var navLibraryBtn: TextView
     private var btnRegeneratePreview: TextView? = null
+    private var btnAiEditPreview: TextView? = null
 
     private var activeConfig: WidgetConfig = WidgetConfig()
     private var lastClonedUri: Uri? = null
@@ -278,7 +280,34 @@ class MainActivity : AppCompatActivity() {
         )
         wrapper.addView(activeWidgetPreview)
 
-        // Regenerate button (↻) right next to +
+        // AI Edit pill button (bottom-left)
+        val btnAiEdit = TextView(this).apply {
+            text = "✨ AI Edit"
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#E67C3AED"))
+                setStroke(dp(1), Color.parseColor("#66FFFFFF"))
+            }
+            elevation = dp(8).toFloat()
+            val lp = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                dp(38),
+                Gravity.BOTTOM or Gravity.START
+            )
+            lp.setMargins(dp(12), 0, 0, dp(14))
+            layoutParams = lp
+            setOnClickListener { openAiEditDialog() }
+        }
+        btnAiEditPreview = btnAiEdit
+        wrapper.addView(btnAiEdit)
+
+        // Regenerate button (↻)
         val btnRegen = makeActionBadge(
             symbol = "↻",
             bgColorHex = "#D918181B",
@@ -318,6 +347,142 @@ class MainActivity : AppCompatActivity() {
         }
         wrapper.addView(btnPlus)
         parent.addView(wrapper, index)
+    }
+
+    private fun openAiEditDialog() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(8))
+        }
+
+        val input = EditText(this).apply {
+            hint = "e.g. Make text neon green, add date at bottom..."
+            minLines = 2
+            maxLines = 4
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#9CA3AF"))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#18181B"))
+                setStroke(dp(1), Color.parseColor("#3F3F46"))
+            }
+        }
+        container.addView(input)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("✨ Edit Widget with AI")
+            .setView(container)
+            .setPositiveButton("Apply Edit") { _, _ ->
+                val editRequest = input.text.toString().trim()
+                if (editRequest.isNotEmpty()) {
+                    editActiveWidgetWithAI(editRequest)
+                } else {
+                    Toast.makeText(this, "Describe what you want to change.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .create()
+
+        dialog.show()
+    }
+
+    private fun editActiveWidgetWithAI(editPrompt: String) {
+        val apiKey = BuildConfig.GEMINI_API_KEY.trim()
+        if (apiKey.isEmpty()) {
+            Toast.makeText(this, "API key missing in GitHub Secrets.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        btnAiEditPreview?.isEnabled = false
+        btnAiEditPreview?.text = "✨ Editing..."
+        btnGenerate.isEnabled = false
+        btnClonePhoto.isEnabled = false
+
+        val currentSnapshot = activeConfig
+
+        thread {
+            try {
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    doOutput = true
+                }
+
+                val instruction = """
+                    You are an elite UI/SVG widget editor. Modify the EXISTING Android widget below according to the user's edit request.
+                    Keep all parts of the existing design that the user did NOT ask to change!
+
+                    CURRENT WIDGET:
+                    aspectRatio: "${currentSnapshot.aspectRatio}"
+                    radius: ${currentSnapshot.radius}
+                    quickAction: "${currentSnapshot.quickAction}"
+                    html:
+                    ${currentSnapshot.html}
+
+                    USER EDIT REQUEST:
+                    $editPrompt
+
+                    Return ONLY a raw JSON object (no markdown) with these exact keys:
+                    "aspectRatio": "wide" (800px x 440px), "square" (600px x 600px), or "tall" (500px x 700px),
+                    "radius": integer 0-90,
+                    "quickAction": "clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|"",
+                    "html": the updated single root <div style="width:100%;height:100%;..."> (no <html>/<head>/<body> tags).
+
+                    RULES:
+                    - Keep live placeholders intact: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}, {{DATE}}, {{DAY}}, {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}, {{BT_NAME}}, {{BT_BATTERY}}, {{HOUR_DEG}}, {{MIN_DEG}}.
+                    - No external images or fonts. Keep comfortable padding so nothing clips or overlaps.
+                """.trimIndent()
+
+                val payload = JSONObject()
+                    .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", instruction)))))
+                    .put(
+                        "generationConfig",
+                        JSONObject()
+                            .put("temperature", 0.2)
+                            .put("responseMimeType", "application/json")
+                    )
+
+                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+
+                val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+                val responseText = stream.bufferedReader().readText()
+                if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}: $responseText")
+
+                val rawText = JSONObject(responseText)
+                    .getJSONArray("candidates").getJSONObject(0)
+                    .getJSONObject("content").getJSONArray("parts")
+                    .getJSONObject(0).getString("text")
+                    .replace("```json", "").replace("```", "").trim()
+
+                val edited = WidgetPrefs.fromJson(JSONObject(rawText)).copy(
+                    id = currentSnapshot.id,
+                    stylePreset = currentSnapshot.stylePreset,
+                    alpha = currentSnapshot.alpha
+                )
+
+                runOnUiThread {
+                    activeConfig = edited
+                    updateActivePreview()
+                    WidgetPrefs.save(this, activeConfig)
+                    btnAiEditPreview?.isEnabled = true
+                    btnAiEditPreview?.text = "✨ AI Edit"
+                    btnGenerate.isEnabled = true
+                    btnClonePhoto.isEnabled = true
+                    Toast.makeText(this, "Widget updated! Tap + to save to Library.", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "AI Edit Error: ${e.message}", Toast.LENGTH_LONG).show()
+                    btnAiEditPreview?.isEnabled = true
+                    btnAiEditPreview?.text = "✨ AI Edit"
+                    btnGenerate.isEnabled = true
+                    btnClonePhoto.isEnabled = true
+                }
+            }
+        }
     }
 
     private fun regenerateLastWidget() {
@@ -558,6 +723,7 @@ class MainActivity : AppCompatActivity() {
 
         btnClonePhoto.isEnabled = false
         btnRegeneratePreview?.isEnabled = false
+        btnAiEditPreview?.isEnabled = false
         btnClonePhoto.text = if (isRegenerate) "↻ Regenerating Cleaner Clone..." else "📷 Cloning with HTML/SVG Engine..."
 
         thread {
@@ -626,14 +792,16 @@ class MainActivity : AppCompatActivity() {
                     WidgetPrefs.save(this, activeConfig)
                     btnClonePhoto.isEnabled = true
                     btnRegeneratePreview?.isEnabled = true
+                    btnAiEditPreview?.isEnabled = true
                     btnClonePhoto.text = "📷 Clone Widget from Photo"
-                    Toast.makeText(this, "Cloned! Tap + to save or ↻ to retry.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Cloned! Tap + to save or ✨ AI Edit to tweak.", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     Toast.makeText(this, "Clone Error: ${e.message}", Toast.LENGTH_LONG).show()
                     btnClonePhoto.isEnabled = true
                     btnRegeneratePreview?.isEnabled = true
+                    btnAiEditPreview?.isEnabled = true
                     btnClonePhoto.text = "📷 Clone Widget from Photo"
                 }
             }
@@ -658,6 +826,7 @@ class MainActivity : AppCompatActivity() {
 
         btnGenerate.isEnabled = false
         btnRegeneratePreview?.isEnabled = false
+        btnAiEditPreview?.isEnabled = false
         btnGenerate.text = "✨ Designing 3 Options..."
 
         thread {
@@ -711,6 +880,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     btnGenerate.isEnabled = true
                     btnRegeneratePreview?.isEnabled = true
+                    btnAiEditPreview?.isEnabled = true
                     btnGenerate.text = "✨ Generate 3 Designs"
                 }
             } catch (e: Exception) {
@@ -718,6 +888,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "AI Error: ${e.message}", Toast.LENGTH_LONG).show()
                     btnGenerate.isEnabled = true
                     btnRegeneratePreview?.isEnabled = true
+                    btnAiEditPreview?.isEnabled = true
                     btnGenerate.text = "✨ Generate 3 Designs"
                 }
             }
