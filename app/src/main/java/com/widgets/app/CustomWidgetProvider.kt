@@ -39,7 +39,6 @@ class CustomWidgetProvider : AppWidgetProvider() {
 
             val txtColor = try { Color.parseColor(config.textColor) } catch (e: Exception) { Color.WHITE }
 
-            // Top status bar: Emoji + Date + Live Battery
             views.setTextViewText(R.id.widgetMetaLeft, config.emoji)
             views.setTextColor(R.id.widgetMetaLeft, txtColor)
             views.setViewVisibility(R.id.widgetMetaLeft, if (config.emoji.isNotBlank()) View.VISIBLE else View.GONE)
@@ -88,11 +87,21 @@ class CustomWidgetProvider : AppWidgetProvider() {
 
             views.setImageViewBitmap(R.id.widgetBgImage, WidgetRenderer.createBackgroundBitmap(config))
 
-            val intent = Intent(context, MainActivity::class.java)
-            val pendingIntent = PendingIntent.getActivity(
-                context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            // Tapping the widget body opens the app
+            val mainIntent = Intent(context, MainActivity::class.java)
+            val mainPending = PendingIntent.getActivity(
+                context, 0, mainIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setOnClickPendingIntent(R.id.widgetRoot, pendingIntent)
+            views.setOnClickPendingIntent(R.id.widgetRoot, mainPending)
+
+            // Tapping the top-right pencil opens the Editor directly
+            val editIntent = Intent(context, MainActivity::class.java).apply {
+                putExtra("open_editor", true)
+            }
+            val editPending = PendingIntent.getActivity(
+                context, 1, editIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.widgetEditBtn, editPending)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
