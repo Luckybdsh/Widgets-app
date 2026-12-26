@@ -399,31 +399,34 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val instruction = """
-                    You are an elite universal Android Canvas widget cloner. Recreate ANY widget photo (creative battery gauges, liquid-filled bolts, multi-device rings, earbuds, segmented bars, clocks, quick controls, weather, fitness, etc.) with precision.
+                    You are an elite universal Android Canvas widget cloner. Recreate ANY widget photo accurately without overlapping elements.
                     Return ONLY raw JSON (no markdown) with these keys:
-                    "aspectRatio": "square" (if widget is 1:1 square), "tall" (if portrait), or "wide" (if landscape rectangle),
+                    "aspectRatio": "square" (1:1), "tall" (portrait), or "wide" (landscape),
                     "bgType": "solid"|"gradient"|"transparent"|"photo",
                     "stylePreset": "minimal"|"orb"|"neon"|"glass",
-                    "bgColor": hex, "bgColor2": hex, "borderColor": hex, "alpha": 150-255, "radius": 0-100 (use 55-80 for iOS rounded squares),
+                    "bgColor": hex, "bgColor2": hex, "borderColor": hex, "alpha": 150-255, "radius": 0-100 (use 55-75 for iOS rounded squares),
                     "quickAction": "" or ("wifi"|"bluetooth"|"torch"|"sound"|"settings"),
 
-                    1) "vectors": array of custom SVG vector shapes/icons (lightning bolts, earbuds, phone, watch, charging case, weather icons, liquid-filled shapes, etc.)!
-                       Each vector uses a 0..100 SVG path coordinate box:
-                       {"path": "M ... L ... C ... Z" (ONLY M,L,H,V,C,Q,Z commands in 0..100 coordinates),
-                        "x": 0-1, "y": 0-1, "w": 0.04-1.0, "h": 0.04-1.0,
-                        "fillColor": hex, "fillColor2": optional gradient hex,
-                        "trackColor": unfilled silhouette hex (when dynamically filled, e.g. "#3A3A3C"),
-                        "strokeColor": optional hex, "strokeWidth": 0-12, "alpha": 0-255,
-                        "glowRadius": 0-35, "glowColor": hex,
-                        "fillSource": "none"|"battery"|"bt_battery" (use "battery" for liquid-filled bolt/shape!),
-                        "fillDir": "bottom"|"left", "wave": true/false (true for liquid wave crest)}.
+                    STRICT LAYOUT RULE:
+                    - NEVER place a large vector/graphic on top of text!
+                    - If text is on the LEFT (e.g. "52%", "Charged", "2.5 hours" at x: 0.10-0.14 with align: "left"), place the right-side graphic/bolt at x: 0.72-0.78, w: 0.48-0.58, h: 0.90-1.0 so there is ZERO overlap!
 
-                    2) "progressItems": array of rings, linear bars, or segmented pill blocks:
+                    1) "vectors": array of vector icons/graphics.
+                       PREFER built-in crisp "iconName" whenever applicable: "bolt", "phone", "watch", "earbuds", "case", "cloud", "sun", "heart", "drop", "flame".
+                       Only write custom "path" (0..100 SVG) if no iconName fits!
+                       {"iconName": "bolt", "path": "", "x": 0.75, "y": 0.52, "w": 0.52, "h": 0.96,
+                        "fillColor": hex, "fillColor2": optional hex,
+                        "trackColor": unfilled silhouette hex (e.g. "#3A3A3C"),
+                        "strokeColor": "", "strokeWidth": 0, "alpha": 255,
+                        "glowRadius": 0-30, "glowColor": hex,
+                        "fillSource": "none"|"battery"|"bt_battery", "fillDir": "bottom"|"left", "wave": true/false}.
+
+                    2) "progressItems": rings, bars, or segmented blocks:
                        {"style": "ring"|"bar"|"segmented", "source": "battery"|"bt_battery"|"fixed", "fixedValue": 0-100,
                         "x": 0.05-0.95, "y": 0.05-0.95, "w": 0.1-0.9, "h": 0.04-0.45,
-                        "strokeWidth": 10-35, "segments": 2-10 (for segmented bars),
-                        "fillColor": hex, "fillColor2": optional gradient hex, "trackColor": hex,
-                        "frameColor": optional outer border hex for segmented bar, "frameWidth": 0-12, "glowRadius": 0-25, "alpha": 255}.
+                        "strokeWidth": 10-35, "segments": 2-10,
+                        "fillColor": hex, "fillColor2": "", "trackColor": hex,
+                        "frameColor": "", "frameWidth": 0-12, "glowRadius": 0-25, "alpha": 255}.
 
                     3) "analogClock": optional {"enabled":true,"cx":0.5,"cy":0.5,"radius":0.42,"dialColor":hex,"dialAlpha":0-255,"ringColor":hex,"ringWidth":0-20,"tickStyle":"none"|"dots"|"lines"|"minimal4","tickColor":hex,"hourHandColor":hex,"minuteHandColor":hex,"centerDotColor":hex,"handStyle":"rounded"|"sharp"}.
 
@@ -431,11 +434,11 @@ class MainActivity : AppCompatActivity() {
 
                     5) "shapes": optional pills/dividers/circles [{"shape":"circle"|"rect"|"line","x":0-1,"y":0-1,"w":0.01-1,"h":0.01-1,"color":hex,"alpha":0-255,"radius":0-60,"glowRadius":0-35,"glowColor":hex}].
 
-                    6) "elements": array of text items (use \n for multiline text!):
+                    6) "elements": array of text items (use \n for multiline):
                        {"type": "time"|"date"|"battery"|"battery_status"|"charge_eta"|"bt_name"|"bt_battery"|"text",
                         "text": format like "hh:mm", "%d%%", "%s hours\nfor full charge", or exact label,
                         "x": 0.02-0.98, "y": 0.05-0.98, "size": 0.04-0.90,
-                        "color": hex, "color2": optional gradient hex, "alpha": 0-255, "align": "left"|"center"|"right",
+                        "color": hex, "color2": "", "alpha": 0-255, "align": "left"|"center"|"right",
                         "fontName": Google Font ("Inter","Montserrat","Rubik","Fredoka","Orbitron","Bebas Neue","DotGothic16","Playfair Display"),
                         "fontWeight": 400-900, "bold": true/false, "letterSpacing": -0.15 to 0.4, "rotation": -45 to 45,
                         "glowRadius": 0-35, "glowColor": hex, "strokeWidth": 0-25, "strokeColor": hex,
@@ -519,13 +522,13 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val systemInstruction = """
-                    You are an elite universal Android Canvas widget designer. Create 3 distinctly different, stunning widget designs for ANY user request (clocks, creative liquid battery widgets, segmented gauges, multi-device rings, earbuds, quick controls, minimal art, etc.).
+                    You are an elite universal Android Canvas widget designer. Create 3 distinctly different, stunning widget designs for ANY user request. NEVER overlap text and graphics.
                     Return ONLY a raw JSON ARRAY of 3 objects (no markdown).
                     Each object uses:
                     "aspectRatio" ("wide"|"square"|"tall"), "bgType" ("solid"|"gradient"|"transparent"), "stylePreset" ("minimal"|"orb"|"neon"|"glass"),
                     "bgColor", "bgColor2", "borderColor", "alpha" (180-255), "radius" (0-90),
                     "quickAction": "" or ("wifi"|"bluetooth"|"torch"|"sound"|"settings"),
-                    "vectors": optional array of SVG paths in 0..100 space {"path":"M...Z","x","y","w","h","fillColor","fillColor2","trackColor","strokeColor","strokeWidth","alpha","glowRadius","glowColor","fillSource":"none"|"battery"|"bt_battery","fillDir":"bottom"|"left","wave":true/false},
+                    "vectors": optional array using built-in "iconName" ("bolt","phone","watch","earbuds","case","cloud","sun","heart","drop","flame") or custom "path": {"iconName":"bolt","path":"","x","y","w","h","fillColor","fillColor2","trackColor","strokeColor","strokeWidth","alpha","glowRadius","glowColor","fillSource":"none"|"battery"|"bt_battery","fillDir":"bottom"|"left","wave":true/false},
                     "progressItems": optional array of {"style":"ring"|"bar"|"segmented","source":"battery"|"bt_battery"|"fixed","fixedValue":0-100,"x","y","w","h","strokeWidth","segments":5,"fillColor","fillColor2","trackColor","frameColor","frameWidth","glowRadius","alpha":255},
                     "analogClock": optional {"enabled":true,"cx":0.5,"cy":0.5,"radius":0.42,"dialColor":hex,"dialAlpha":255,"ringColor":hex,"ringWidth":6,"tickStyle":"lines"|"dots"|"minimal4"|"none","tickColor":hex,"hourHandColor":hex,"minuteHandColor":hex,"centerDotColor":hex,"handStyle":"rounded"|"sharp"},
                     "controls": optional array of {"action":"wifi"|"bluetooth"|"torch"|"sound"|"settings","label":"Flash","icon":"🔦","x","y","w","h","bgColor","activeColor","textColor","radius":24},
