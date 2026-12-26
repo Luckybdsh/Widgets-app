@@ -21,7 +21,7 @@
         <FrameLayout
             android:id="@+id/previewContainer"
             android:layout_width="match_parent"
-            android:layout_height="150dp"
+            android:layout_height="160dp"
             android:background="#222222"
             android:padding="12dp"
             android:layout_marginBottom="16dp">
@@ -30,13 +30,22 @@
                 android:id="@+id/previewCard"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:gravity="center_vertical"
+                android:gravity="center"
                 android:orientation="vertical"
                 android:padding="16dp">
 
+                <TextClock
+                    android:id="@+id/previewClock"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:format12Hour="hh:mm a"
+                    android:format24Hour="HH:mm"
+                    android:textSize="34sp"
+                    android:visibility="gone" />
+
                 <TextView
                     android:id="@+id/previewTitle"
-                    android:layout_width="match_parent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Daily Focus"
                     android:textSize="18sp"
@@ -44,9 +53,10 @@
 
                 <TextView
                     android:id="@+id/previewBody"
-                    android:layout_width="match_parent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
+                    android:gravity="center"
                     android:text="Stay consistent. Small steps every day."
                     android:textSize="14sp" />
             </LinearLayout>
@@ -57,7 +67,7 @@
             android:id="@+id/etPrompt"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Describe your widget (e.g. Dark neon study quote)"
+            android:hint="Describe your widget (e.g. Digital clock with handwriting font)"
             android:minLines="2" />
 
         <Button
@@ -72,21 +82,46 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="Customize Widget"
-            android:textSize="16sp"
+            android:text="Widget Type"
             android:textStyle="bold" />
+        <RadioGroup
+            android:id="@+id/rgType"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <RadioButton android:id="@+id/rbText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Text / Quote" android:checked="true" />
+            <RadioButton android:id="@+id/rbClock" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Live Clock" />
+        </RadioGroup>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Font Style"
+            android:textStyle="bold" />
+        <RadioGroup
+            android:id="@+id/rgFont"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <RadioButton android:id="@+id/rbFontModern" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Modern" android:checked="true" />
+            <RadioButton android:id="@+id/rbFontHandwriting" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Handwriting" />
+            <RadioButton android:id="@+id/rbFontDigital" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Digital" />
+            <RadioButton android:id="@+id/rbFontSerif" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Serif" />
+        </RadioGroup>
 
         <EditText
             android:id="@+id/etTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Widget Title" />
+            android:layout_marginTop="8dp"
+            android:hint="Widget Title (for Text widgets)" />
 
         <EditText
             android:id="@+id/etBody"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Widget Content" />
+            android:hint="Subtitle / Quote (optional)" />
 
         <LinearLayout
             android:layout_width="match_parent"
