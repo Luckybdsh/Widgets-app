@@ -78,12 +78,8 @@ class MainActivity : AppCompatActivity() {
         btnClonePhoto.setOnClickListener { pickImageLauncher.launch("image/*") }
 
         btnSave.setOnClickListener {
-            val savedCopy = activeConfig.copy(id = UUID.randomUUID().toString())
-            activeConfig = savedCopy
             WidgetPrefs.save(this, activeConfig)
-            WidgetPrefs.addToLibrary(this, activeConfig)
-            refreshLibraryUI()
-            Toast.makeText(this, "Saved to Widget Library! Tap + to place on Home Screen.", Toast.LENGTH_SHORT).show()
+            pinWidgetToHomeScreen(activeConfig)
         }
     }
 
@@ -99,19 +95,27 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun makeCircleButton(symbol: String, bgHex: String, sizeDp: Int = 44): TextView {
+    private fun makeActionBadge(
+        symbol: String,
+        bgColorHex: String,
+        textColorHex: String = "#FFFFFF",
+        strokeColorHex: String = "#44FFFFFF",
+        sizeDp: Int = 40,
+        textSp: Float = 20f
+    ): TextView {
         return TextView(this).apply {
             text = symbol
-            setTextColor(Color.WHITE)
-            textSize = 20f
+            setTextColor(Color.parseColor(textColorHex))
+            textSize = textSp
+            includeFontPadding = false
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor(bgHex))
-                setStroke(dp(2), Color.WHITE)
+                setColor(Color.parseColor(bgColorHex))
+                setStroke(dp(1), Color.parseColor(strokeColorHex))
             }
-            elevation = dp(6).toFloat()
+            elevation = dp(8).toFloat()
             layoutParams = FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
         }
     }
@@ -129,14 +133,24 @@ class MainActivity : AppCompatActivity() {
         )
         wrapper.addView(activeWidgetPreview)
 
-        val btnPlus = makeCircleButton("+", "#2563EB", 46).apply {
-            val lp = FrameLayout.LayoutParams(dp(46), dp(46), Gravity.BOTTOM or Gravity.END)
+        val btnPlus = makeActionBadge(
+            symbol = "+",
+            bgColorHex = "#3B82F6",
+            textColorHex = "#FFFFFF",
+            strokeColorHex = "#66FFFFFF",
+            sizeDp = 42,
+            textSp = 24f
+        ).apply {
+            val lp = FrameLayout.LayoutParams(dp(42), dp(42), Gravity.BOTTOM or Gravity.END)
             lp.setMargins(0, 0, dp(12), dp(12))
             layoutParams = lp
             setOnClickListener {
+                val savedCopy = activeConfig.copy(id = UUID.randomUUID().toString())
+                activeConfig = savedCopy
+                WidgetPrefs.save(this@MainActivity, activeConfig)
                 WidgetPrefs.addToLibrary(this@MainActivity, activeConfig)
                 refreshLibraryUI()
-                pinWidgetToHomeScreen(activeConfig)
+                Toast.makeText(this@MainActivity, "Added to Widget Library!", Toast.LENGTH_SHORT).show()
             }
         }
         wrapper.addView(btnPlus)
@@ -148,7 +162,7 @@ class MainActivity : AppCompatActivity() {
         val insertIndex = parent.indexOfChild(galleryContainer) + 1
 
         tvLibraryLabel = TextView(this).apply {
-            text = "📚 My Widget Library (Tap + to place multiple)"
+            text = "📚 My Widget Library (Tap + to place on Home Screen)"
             setTextColor(Color.WHITE)
             textSize = 16f
             setTypeface(null, Typeface.BOLD)
@@ -174,7 +188,7 @@ class MainActivity : AppCompatActivity() {
 
         if (library.isEmpty()) {
             val emptyTv = TextView(this).apply {
-                text = "No saved widgets yet. Tap Save or + on any widget to add it here."
+                text = "No saved widgets yet. Tap + on the preview to save a widget here."
                 setTextColor(Color.LTGRAY)
                 textSize = 13f
                 setPadding(0, dp(4), 0, dp(16))
@@ -209,18 +223,31 @@ class MainActivity : AppCompatActivity() {
             card.addView(img)
             HtmlWidgetRenderer.renderToBitmap(this, item) { bmp -> img.setImageBitmap(bmp) }
 
-            val btnPin = makeCircleButton("+", "#16A34A", 40).apply {
-                val lp = FrameLayout.LayoutParams(dp(40), dp(40), Gravity.BOTTOM or Gravity.END)
-                lp.setMargins(0, 0, dp(10), dp(10))
+            val btnPin = makeActionBadge(
+                symbol = "+",
+                bgColorHex = "#10B981",
+                textColorHex = "#FFFFFF",
+                strokeColorHex = "#55FFFFFF",
+                sizeDp = 38,
+                textSp = 22f
+            ).apply {
+                val lp = FrameLayout.LayoutParams(dp(38), dp(38), Gravity.BOTTOM or Gravity.END)
+                lp.setMargins(0, 0, dp(12), dp(12))
                 layoutParams = lp
                 setOnClickListener { pinWidgetToHomeScreen(item) }
             }
             card.addView(btnPin)
 
-            val btnDelete = makeCircleButton("✕", "#DC2626", 34).apply {
-                textSize = 14f
-                val lp = FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP or Gravity.END)
-                lp.setMargins(0, dp(10), dp(10), 0)
+            val btnDelete = makeActionBadge(
+                symbol = "✕",
+                bgColorHex = "#CC18181B",
+                textColorHex = "#F87171",
+                strokeColorHex = "#44FFFFFF",
+                sizeDp = 32,
+                textSp = 13f
+            ).apply {
+                val lp = FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP or Gravity.END)
+                lp.setMargins(0, dp(12), dp(12), 0)
                 layoutParams = lp
                 setOnClickListener {
                     WidgetPrefs.removeFromLibrary(this@MainActivity, item.id)
@@ -303,8 +330,6 @@ class MainActivity : AppCompatActivity() {
 
         btnDone.setOnClickListener {
             WidgetPrefs.save(this, activeConfig)
-            WidgetPrefs.addToLibrary(this, activeConfig)
-            refreshLibraryUI()
             dialog.dismiss()
         }
 
@@ -323,7 +348,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     activeConfig = option
                     updateActivePreview()
-                    Toast.makeText(this@MainActivity, "Selected! Tap + to place or ✏️ to edit.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Selected! Tap + on preview to save to Library.", Toast.LENGTH_SHORT).show()
                 }
             }
             galleryContainer.addView(img)
@@ -380,7 +405,7 @@ class MainActivity : AppCompatActivity() {
 
                     STRICT RULES:
                     1. Scale everything cleanly to the exact pixel box (600x600 for square, 800x440 for wide, 500x700 for tall) with comfortable padding (e.g. 36px) so nothing clips or overlaps.
-                    2. Use live placeholders instead of hardcoded numbers:
+                    2. ALWAYS use live placeholders instead of hardcoded numbers from the screenshot:
                        - Time: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}
                        - Date: {{DATE}}, {{DAY}}
                        - Battery: {{BATTERY}} (number only, e.g. 52), {{BATTERY_STATUS}}, {{CHARGE_ETA}}
@@ -420,11 +445,9 @@ class MainActivity : AppCompatActivity() {
                     activeConfig = cloned
                     updateActivePreview()
                     WidgetPrefs.save(this, activeConfig)
-                    WidgetPrefs.addToLibrary(this, activeConfig)
-                    refreshLibraryUI()
                     btnClonePhoto.isEnabled = true
                     btnClonePhoto.text = "📷 Clone Widget from Photo"
-                    Toast.makeText(this, "Cloned & saved to Library! Tap + to place on Home Screen.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Cloned! Tap + on preview to save to Library.", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
