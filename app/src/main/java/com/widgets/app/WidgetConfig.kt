@@ -1,6 +1,8 @@
 package com.widgets.app
 
 import android.Manifest
+import android.app.ActivityManager
+import android.app.AlarmManager
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
@@ -10,8 +12,11 @@ import android.content.pm.PackageManager
 import android.graphics.*
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.StatFs
+import android.util.Base64
 import android.view.View
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -19,6 +24,7 @@ import android.webkit.WebViewClient
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -26,10 +32,11 @@ data class WidgetConfig(
     val id: String = UUID.randomUUID().toString(),
     val html: String = DEFAULT_HTML,
     val aspectRatio: String = "wide",   // "wide" (800x440), "square" (600x600), "tall" (500x700)
-    val quickAction: String = "",       // "", "wifi", "bluetooth", "torch", "sound", "settings"
+    val quickAction: String = "",       // "", "clock", "weather", "battery", "bluetooth", "calendar", "music", "wifi", "torch", "sound", "settings"
     val stylePreset: String = "minimal",// "minimal", "neon", "glass", "orb"
     val alpha: Int = 255,
-    val radius: Int = 40
+    val radius: Int = 40,
+    val bgPhotoPath: String = ""        // optional custom background photo path
 ) {
     companion object {
         const val DEFAULT_HTML = """
@@ -73,6 +80,7 @@ object WidgetPrefs {
         put("stylePreset", config.stylePreset)
         put("alpha", config.alpha)
         put("radius", config.radius)
+        put("bgPhotoPath", config.bgPhotoPath)
     }
 
     fun fromJson(obj: JSONObject): WidgetConfig {
@@ -84,7 +92,8 @@ object WidgetPrefs {
             quickAction = obj.optString("quickAction", ""),
             stylePreset = obj.optString("stylePreset", "minimal"),
             alpha = obj.optInt("alpha", 255).coerceIn(0, 255),
-            radius = obj.optInt("radius", 40).coerceIn(0, 120)
+            radius = obj.optInt("radius", 40).coerceIn(0, 120),
+            bgPhotoPath = obj.optString("bgPhotoPath", "")
         )
     }
 
@@ -116,6 +125,18 @@ object WidgetPrefs {
     fun deleteForWidgetId(context: Context, appWidgetId: Int) {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit().remove("widget_$appWidgetId").apply()
+    }
+
+    fun updateMatchingHomeWidgets(context: Context, config: WidgetConfig, widgetIds: IntArray): List<Int> {
+        val updatedIds = mutableListOf<Int>()
+        for (wid in widgetIds) {
+            val existing = loadForWidgetId(context, wid)
+            if (existing.id == config.id) {
+                saveForWidgetId(context, wid, config)
+                updatedIds.add(wid)
+            }
+        }
+        return updatedIds
     }
 
     fun savePendingPin(context: Context, config: WidgetConfig) {
@@ -150,8 +171,12 @@ object WidgetPrefs {
 
     fun addToLibrary(context: Context, config: WidgetConfig) {
         val list = loadLibrary(context)
-        list.removeAll { it.id == config.id }
-        list.add(0, config)
+        val idx = list.indexOfFirst { it.id == config.id }
+        if (idx >= 0) {
+            list[idx] = config
+        } else {
+            list.add(0, config)
+        }
         saveLibrary(context, list)
     }
 
@@ -206,11 +231,60 @@ object HtmlWidgetRenderer {
         return BtInfo("Not Connected", 0, false)
     }
 
+    private fun getRamInfo(context: Context): Triple<String, String, Int> {
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val mi = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            val totalGb = mi.totalMem / (1024.0 * 1024.0 * 1024.0)
+            val usedGb = (mi.totalMem - mi.availMem) / (1024.0 * 1024.0 * 1024.0)
+            val pct = if (mi.totalMem > 0) (((mi.totalMem - mi.availMem) * 100) / mi.totalMem).toInt() else 0
+            Triple(
+                String.format(Locale.US, "%.1f GB", usedGb),
+                String.format(Locale.US, "%.1f GB", totalGb),
+                pct.coerceIn(0, 100)
+            )
+        } catch (_: Exception) {
+            Triple("4.0 GB", "8.0 GB", 50)
+        }
+    }
+
+    private fun getStorageInfo(): Triple<String, String, Int> {
+        return try {
+            val stat = StatFs(Environment.getDataDirectory().path)
+            val totalBytes = stat.totalBytes.toDouble()
+            val freeBytes = stat.availableBytes.toDouble()
+            val totalGb = totalBytes / (1024.0 * 1024.0 * 1024.0)
+            val freeGb = freeBytes / (1024.0 * 1024.0 * 1024.0)
+            val usedPct = if (totalBytes > 0) (((totalBytes - freeBytes) * 100.0) / totalBytes).toInt() else 0
+            Triple(
+                String.format(Locale.US, "%.0f GB", freeGb),
+                String.format(Locale.US, "%.0f GB", totalGb),
+                usedPct.coerceIn(0, 100)
+            )
+        } catch (_: Exception) {
+            Triple("45 GB", "128 GB", 65)
+        }
+    }
+
+    private fun getNextAlarm(context: Context): String {
+        return try {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val next = am.nextAlarmClock ?: return "No Alarm"
+            SimpleDateFormat("EEE hh:mm a", Locale.getDefault()).format(Date(next.triggerTime))
+        } catch (_: Exception) {
+            "No Alarm"
+        }
+    }
+
     private fun injectLiveValues(context: Context, rawHtml: String): String {
         val now = Date()
         val cal = Calendar.getInstance()
         val (batteryPct, isCharging) = getBatteryInfo(context)
         val bt = getBluetoothInfo(context)
+        val (ramUsed, ramTotal, ramPct) = getRamInfo(context)
+        val (storageFree, storageTotal, storagePct) = getStorageInfo()
+        val nextAlarm = getNextAlarm(context)
 
         val time12 = SimpleDateFormat("hh:mm", Locale.getDefault()).format(now)
         val time24 = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)
@@ -238,22 +312,38 @@ object HtmlWidgetRenderer {
             .replace("{{BT_BATTERY}}", bt.battery.toString())
             .replace("{{HOUR_DEG}}", hourDeg.toString())
             .replace("{{MIN_DEG}}", minDeg.toString())
+            .replace("{{RAM_USED}}", ramUsed)
+            .replace("{{RAM_TOTAL}}", ramTotal)
+            .replace("{{RAM_PCT}}", ramPct.toString())
+            .replace("{{STORAGE_FREE}}", storageFree)
+            .replace("{{STORAGE_TOTAL}}", storageTotal)
+            .replace("{{STORAGE_PCT}}", storagePct.toString())
+            .replace("{{NEXT_ALARM}}", nextAlarm)
     }
 
-    fun renderToBitmap(context: Context, config: WidgetConfig, onReady: (Bitmap) -> Unit) {
-        val w = when (config.aspectRatio) {
+    fun renderToBitmap(
+        context: Context,
+        config: WidgetConfig,
+        targetW: Int = 0,
+        targetH: Int = 0,
+        onReady: (Bitmap) -> Unit
+    ) {
+        val w = if (targetW > 0) targetW.coerceIn(260, 840) else when (config.aspectRatio) {
             "square" -> 600
             "tall" -> 500
             else -> 800
         }
-        val h = when (config.aspectRatio) {
+        val h = if (targetH > 0) targetH.coerceIn(200, 840) else when (config.aspectRatio) {
             "square" -> 600
             "tall" -> 700
             else -> 440
         }
 
-        val bgAlphaCss = String.format(Locale.US, "%.2f", config.alpha.coerceIn(0, 255) / 255f)
+        val hasBgPhoto = config.bgPhotoPath.isNotBlank() && File(config.bgPhotoPath).exists()
+        val effectiveBgAlpha = if (hasBgPhoto) 0.45f else (config.alpha.coerceIn(0, 255) / 255f)
+        val bgAlphaCss = String.format(Locale.US, "%.2f", effectiveBgAlpha)
         val liveBody = injectLiveValues(context, config.html)
+
         val fullDoc = """
             <!DOCTYPE html>
             <html>
@@ -386,6 +476,26 @@ object HtmlWidgetRenderer {
         val clipPath = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
         canvas.save()
         canvas.clipPath(clipPath)
+
+        // Optional custom background photo (center-cropped behind the widget)
+        if (config.bgPhotoPath.isNotBlank()) {
+            val file = File(config.bgPhotoPath)
+            if (file.exists()) {
+                val bgBmp = BitmapFactory.decodeFile(file.absolutePath)
+                if (bgBmp != null) {
+                    val scale = maxOf(w.toFloat() / bgBmp.width, h.toFloat() / bgBmp.height)
+                    val sw = bgBmp.width * scale
+                    val sh = bgBmp.height * scale
+                    val left = (w - sw) / 2f
+                    val top = (h - sh) / 2f
+                    val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                        alpha = config.alpha.coerceIn(0, 255)
+                    }
+                    canvas.drawBitmap(bgBmp, null, RectF(left, top, left + sw, top + sh), p)
+                    bgBmp.recycle()
+                }
+            }
+        }
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(src, 0f, 0f, paint)
