@@ -1,10 +1,17 @@
 package com.widgets.app
 
+import android.Manifest
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.*
+import android.media.AudioManager
 import android.os.BatteryManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -31,6 +38,33 @@ data class AnalogClockConfig(
     val handStyle: String = "rounded"   // "rounded", "sharp"
 )
 
+data class WidgetProgress(
+    val style: String = "ring",         // "ring" or "bar"
+    val source: String = "battery",     // "battery", "bt_battery"
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    val w: Float = 0.35f,               // diameter (ring) or width (bar)
+    val h: Float = 0.08f,               // bar height (bar only)
+    val strokeWidth: Float = 18f,       // ring thickness
+    val fillColor: String = "#22C55E",
+    val trackColor: String = "#333333",
+    val alpha: Int = 255
+)
+
+data class WidgetControl(
+    val action: String = "torch",       // "wifi", "bluetooth", "torch", "sound", "settings"
+    val label: String = "Flash",
+    val icon: String = "🔦",
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    val w: Float = 0.22f,
+    val h: Float = 0.42f,
+    val bgColor: String = "#1F2937",
+    val activeColor: String = "#2563EB",
+    val textColor: String = "#FFFFFF",
+    val radius: Float = 28f
+)
+
 data class WidgetShape(
     val shape: String = "circle",       // "circle", "rect", "line"
     val x: Float = 0.5f,
@@ -45,7 +79,7 @@ data class WidgetShape(
 )
 
 data class WidgetElement(
-    val type: String = "text",          // "time", "date", "battery", "text"
+    val type: String = "text",          // "time", "date", "battery", "battery_status", "bt_name", "bt_battery", "text"
     val text: String = "",
     val x: Float = 0.5f,
     val y: Float = 0.5f,
@@ -72,6 +106,7 @@ data class WidgetElement(
 data class WidgetConfig(
     val id: String = UUID.randomUUID().toString(),
     val photoPath: String = "",
+    val quickAction: String = "",       // "", "wifi", "bluetooth", "torch", "sound", "settings"
     val bgType: String = "solid",       // "solid", "gradient", "transparent", "photo"
     val stylePreset: String = "minimal",// "minimal", "orb", "neon", "glass"
     val bgColor: String = "#000000",
@@ -81,6 +116,8 @@ data class WidgetConfig(
     val radius: Int = 40,
     val fontStyle: String = "custom",
     val analogClock: AnalogClockConfig? = null,
+    val progressItems: List<WidgetProgress> = emptyList(),
+    val controls: List<WidgetControl> = emptyList(),
     val shapes: List<WidgetShape> = emptyList(),
     val elements: List<WidgetElement> = listOf(
         WidgetElement("time", "hh:mm", 0.5f, 0.5f, 0.55f, "#FFFFFF", 255, "center", "Orbitron", 700, true)
@@ -92,11 +129,20 @@ object WidgetPrefs {
     private const val KEY_ACTIVE = "config_json"
     private const val KEY_LIBRARY = "widget_library_json"
     private const val KEY_PENDING_PIN = "pending_pin_json"
+    private const val KEY_TORCH_ON = "torch_is_on"
+
+    fun isTorchOn(context: Context): Boolean =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getBoolean(KEY_TORCH_ON, false)
+
+    fun setTorchOn(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_TORCH_ON, on).apply()
+    }
 
     fun toJson(config: WidgetConfig): JSONObject {
         return JSONObject().apply {
             put("id", config.id)
             put("photoPath", config.photoPath)
+            put("quickAction", config.quickAction)
             put("bgType", config.bgType)
             put("stylePreset", config.stylePreset)
             put("bgColor", config.bgColor)
@@ -125,6 +171,41 @@ object WidgetPrefs {
                     put("handStyle", ac.handStyle)
                 })
             }
+
+            val progArr = JSONArray()
+            for (p in config.progressItems) {
+                progArr.put(JSONObject().apply {
+                    put("style", p.style)
+                    put("source", p.source)
+                    put("x", p.x.toDouble())
+                    put("y", p.y.toDouble())
+                    put("w", p.w.toDouble())
+                    put("h", p.h.toDouble())
+                    put("strokeWidth", p.strokeWidth.toDouble())
+                    put("fillColor", p.fillColor)
+                    put("trackColor", p.trackColor)
+                    put("alpha", p.alpha)
+                })
+            }
+            put("progressItems", progArr)
+
+            val ctrlArr = JSONArray()
+            for (c in config.controls) {
+                ctrlArr.put(JSONObject().apply {
+                    put("action", c.action)
+                    put("label", c.label)
+                    put("icon", c.icon)
+                    put("x", c.x.toDouble())
+                    put("y", c.y.toDouble())
+                    put("w", c.w.toDouble())
+                    put("h", c.h.toDouble())
+                    put("bgColor", c.bgColor)
+                    put("activeColor", c.activeColor)
+                    put("textColor", c.textColor)
+                    put("radius", c.radius.toDouble())
+                })
+            }
+            put("controls", ctrlArr)
 
             val shapeArr = JSONArray()
             for (s in config.shapes) {
@@ -189,7 +270,6 @@ object WidgetPrefs {
         }
     }
 
-    // --- Per Home Screen Widget ID Storage ---
     fun hasConfigForWidgetId(context: Context, appWidgetId: Int): Boolean {
         return context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .contains("widget_$appWidgetId")
@@ -215,7 +295,6 @@ object WidgetPrefs {
             .edit().remove("widget_$appWidgetId").apply()
     }
 
-    // --- Pending Pin Storage (used when user taps + to add a new widget) ---
     fun savePendingPin(context: Context, config: WidgetConfig) {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit().putString(KEY_PENDING_PIN, toJson(config).toString()).apply()
@@ -232,7 +311,6 @@ object WidgetPrefs {
         }
     }
 
-    // --- Widget Library Storage ---
     fun loadLibrary(context: Context): MutableList<WidgetConfig> {
         val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .getString(KEY_LIBRARY, null) ?: return mutableListOf()
@@ -286,6 +364,51 @@ object WidgetPrefs {
                 handStyle = analogObj.optString("handStyle", "rounded")
             )
         } else null
+
+        val progressItems = mutableListOf<WidgetProgress>()
+        val pArr = obj.optJSONArray("progressItems")
+        if (pArr != null) {
+            for (i in 0 until pArr.length()) {
+                val p = pArr.getJSONObject(i)
+                progressItems.add(
+                    WidgetProgress(
+                        style = p.optString("style", "ring"),
+                        source = p.optString("source", "battery"),
+                        x = p.optDouble("x", 0.5).toFloat().coerceIn(0.05f, 0.95f),
+                        y = p.optDouble("y", 0.5).toFloat().coerceIn(0.05f, 0.95f),
+                        w = p.optDouble("w", 0.35).toFloat().coerceIn(0.08f, 0.95f),
+                        h = p.optDouble("h", 0.08).toFloat().coerceIn(0.02f, 0.5f),
+                        strokeWidth = p.optDouble("strokeWidth", 18.0).toFloat().coerceIn(4f, 50f),
+                        fillColor = p.optString("fillColor", "#22C55E"),
+                        trackColor = p.optString("trackColor", "#333333"),
+                        alpha = p.optInt("alpha", 255).coerceIn(0, 255)
+                    )
+                )
+            }
+        }
+
+        val controls = mutableListOf<WidgetControl>()
+        val cArr = obj.optJSONArray("controls")
+        if (cArr != null) {
+            for (i in 0 until cArr.length()) {
+                val c = cArr.getJSONObject(i)
+                controls.add(
+                    WidgetControl(
+                        action = c.optString("action", "torch"),
+                        label = c.optString("label", "Control"),
+                        icon = c.optString("icon", "⚡"),
+                        x = c.optDouble("x", 0.5).toFloat().coerceIn(0.05f, 0.95f),
+                        y = c.optDouble("y", 0.5).toFloat().coerceIn(0.05f, 0.95f),
+                        w = c.optDouble("w", 0.22).toFloat().coerceIn(0.1f, 0.9f),
+                        h = c.optDouble("h", 0.42).toFloat().coerceIn(0.15f, 0.9f),
+                        bgColor = c.optString("bgColor", "#1F2937"),
+                        activeColor = c.optString("activeColor", "#2563EB"),
+                        textColor = c.optString("textColor", "#FFFFFF"),
+                        radius = c.optDouble("radius", 28.0).toFloat().coerceIn(0f, 80f)
+                    )
+                )
+            }
+        }
 
         val shapes = mutableListOf<WidgetShape>()
         val sArr = obj.optJSONArray("shapes")
@@ -343,11 +466,16 @@ object WidgetPrefs {
             }
         }
 
-        val finalElements = if (els.isNotEmpty() || analogClock != null) els else WidgetConfig().elements
+        val hasVisual = els.isNotEmpty() || analogClock != null || progressItems.isNotEmpty() || controls.isNotEmpty()
+        val finalElements = if (hasVisual) els else WidgetConfig().elements
+        val derivedQuickAction = obj.optString("quickAction", "").ifBlank {
+            controls.firstOrNull()?.action ?: ""
+        }
 
         return WidgetConfig(
             id = obj.optString("id", "").ifBlank { UUID.randomUUID().toString() },
             photoPath = obj.optString("photoPath", ""),
+            quickAction = derivedQuickAction,
             bgType = obj.optString("bgType", if (obj.optBoolean("usePhotoBg", false)) "photo" else "solid"),
             stylePreset = obj.optString("stylePreset", "minimal"),
             bgColor = obj.optString("bgColor", "#000000"),
@@ -357,6 +485,8 @@ object WidgetPrefs {
             radius = obj.optInt("radius", 40).coerceIn(0, 80),
             fontStyle = obj.optString("fontStyle", "custom"),
             analogClock = analogClock,
+            progressItems = progressItems,
+            controls = controls,
             shapes = shapes,
             elements = finalElements
         )
@@ -429,11 +559,62 @@ object FontDownloader {
 }
 
 object WidgetRenderer {
-    fun getBatteryPercent(context: Context): Int {
+    data class BtInfo(val name: String, val battery: Int, val connected: Boolean)
+
+    fun getBatteryInfo(context: Context): Pair<Int, Boolean> {
         val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-        return if (level >= 0 && scale > 0) (level * 100) / scale else 100
+        val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val pct = if (level >= 0 && scale > 0) (level * 100) / scale else 100
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        return Pair(pct, charging)
+    }
+
+    fun getBluetoothInfo(context: Context): BtInfo {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.BLUETOOTH_CONNECT
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) return BtInfo("Earbuds", 85, false)
+            }
+            val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter = btManager?.adapter ?: return BtInfo("No Device", 0, false)
+            if (!adapter.isEnabled) return BtInfo("BT Off", 0, false)
+
+            val bonded = adapter.bondedDevices ?: return BtInfo("No Device", 0, false)
+            for (device in bonded) {
+                val isConnected = try {
+                    val m = device.javaClass.getMethod("isConnected")
+                    (m.invoke(device) as? Boolean) == true
+                } catch (_: Exception) { false }
+
+                if (isConnected) {
+                    val level = try {
+                        val m = BluetoothDevice::class.java.getMethod("getBatteryLevel")
+                        (m.invoke(device) as? Int) ?: -1
+                    } catch (_: Exception) { -1 }
+                    val safePct = if (level in 0..100) level else 100
+                    return BtInfo(device.name ?: "Bluetooth Audio", safePct, true)
+                }
+            }
+        } catch (_: SecurityException) {
+            return BtInfo("Earbuds", 85, false)
+        } catch (_: Exception) {}
+        return BtInfo("Not Connected", 0, false)
+    }
+
+    private fun isControlActive(context: Context, action: String): Boolean {
+        return when (action) {
+            "torch" -> WidgetPrefs.isTorchOn(context)
+            "sound" -> {
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                am?.ringerMode == AudioManager.RINGER_MODE_NORMAL
+            }
+            "bluetooth" -> getBluetoothInfo(context).connected
+            else -> false
+        }
     }
 
     fun createFullPreviewBitmap(context: Context, config: WidgetConfig, width: Int = 800, height: Int = 440): Bitmap {
@@ -508,6 +689,9 @@ object WidgetRenderer {
             }
         }
 
+        val (batteryPct, isCharging) = getBatteryInfo(context)
+        val btInfo = getBluetoothInfo(context)
+
         // 2. Universal Vector Shapes
         for (s in config.shapes) {
             val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -533,7 +717,82 @@ object WidgetRenderer {
             }
         }
 
-        // 3. Analog / Non-Text Clock
+        // 3. Progress Rings & Bars (Battery / Earbuds)
+        for (p in config.progressItems) {
+            val pct = if (p.source == "bt_battery") btInfo.battery else batteryPct
+            val ratio = (pct.coerceIn(0, 100)) / 100f
+            val cx = width * p.x
+            val cy = height * p.y
+
+            if (p.style == "bar") {
+                val barW = width * p.w
+                val barH = height * p.h
+                val left = cx - barW / 2f
+                val top = cy - barH / 2f
+                val corner = barH / 2f
+
+                val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = safeColor(p.trackColor, "#333333", p.alpha)
+                }
+                canvas.drawRoundRect(RectF(left, top, left + barW, top + barH), corner, corner, trackPaint)
+
+                val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = safeColor(p.fillColor, "#22C55E", p.alpha)
+                }
+                val fillW = (barW * ratio).coerceAtLeast(barH * 0.5f)
+                canvas.drawRoundRect(RectF(left, top, left + fillW, top + barH), corner, corner, fillPaint)
+            } else {
+                val rad = height * p.w * 0.5f
+                val oval = RectF(cx - rad, cy - rad, cx + rad, cy + rad)
+
+                val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = p.strokeWidth
+                    color = safeColor(p.trackColor, "#333333", p.alpha)
+                }
+                canvas.drawArc(oval, 0f, 360f, false, trackPaint)
+
+                val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = p.strokeWidth
+                    strokeCap = Paint.Cap.ROUND
+                    color = safeColor(p.fillColor, "#22C55E", p.alpha)
+                }
+                canvas.drawArc(oval, -90f, 360f * ratio, false, fillPaint)
+            }
+        }
+
+        // 4. Quick Control Tiles
+        for (c in config.controls) {
+            val cx = width * c.x
+            val cy = height * c.y
+            val halfW = width * c.w * 0.5f
+            val halfH = height * c.h * 0.5f
+            val tileRect = RectF(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+
+            val active = isControlActive(context, c.action)
+            val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = safeColor(if (active) c.activeColor else c.bgColor, "#1F2937", 235)
+            }
+            canvas.drawRoundRect(tileRect, c.radius, c.radius, tilePaint)
+
+            val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = safeColor(c.textColor, "#FFFFFF", 255)
+                textSize = (halfH * 0.72f).coerceIn(28f, 90f)
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText(c.icon, cx, cy - halfH * 0.05f, iconPaint)
+
+            val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = safeColor(c.textColor, "#FFFFFF", 220)
+                textSize = (halfH * 0.30f).coerceIn(18f, 34f)
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText(c.label, cx, cy + halfH * 0.62f, labelPaint)
+        }
+
+        // 5. Analog / Non-Text Clock
         config.analogClock?.takeIf { it.enabled }?.let { ac ->
             val cx = width * ac.cx
             val cy = height * ac.cy
@@ -606,10 +865,8 @@ object WidgetRenderer {
             canvas.drawCircle(cx, cy, rad * 0.065f, dotPaint)
         }
 
-        // 4. Universal Typography Elements (with Heavy Text Styles)
+        // 6. Universal Typography Elements
         val now = Date()
-        val battery = getBatteryPercent(context)
-
         for (el in config.elements) {
             val content = when (el.type) {
                 "time" -> {
@@ -623,8 +880,14 @@ object WidgetRenderer {
                     catch (e: Exception) { SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now) }
                 }
                 "battery" -> {
-                    if (el.text.contains("%d")) String.format(el.text, battery)
-                    else "⚡$battery%"
+                    if (el.text.contains("%d")) String.format(el.text, batteryPct)
+                    else "$batteryPct%"
+                }
+                "battery_status" -> if (isCharging) "⚡ Charging" else "Battery"
+                "bt_name" -> btInfo.name
+                "bt_battery" -> {
+                    if (el.text.contains("%d")) String.format(el.text, btInfo.battery)
+                    else "🎧 ${btInfo.battery}%"
                 }
                 else -> el.text
             }
@@ -690,7 +953,7 @@ object WidgetRenderer {
 
         canvas.restore()
 
-        // 5. Outer Border
+        // 7. Outer Border
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = if (config.stylePreset == "neon") 6f else 3f
