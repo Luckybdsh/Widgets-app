@@ -33,11 +33,8 @@ class MainActivity : AppCompatActivity() {
 
     private var activeConfig: WidgetConfig = WidgetConfig()
 
-    // Photo picker launcher
     private val pickImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) {
-            cloneWidgetFromPhoto(uri)
-        }
+        if (uri != null) cloneWidgetFromPhoto(uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,8 +69,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateActivePreview() {
-        val bmp = WidgetRenderer.createFullPreviewBitmap(this, activeConfig)
-        activeWidgetPreview.setImageBitmap(bmp)
+        activeWidgetPreview.setImageBitmap(WidgetRenderer.createFullPreviewBitmap(this, activeConfig))
     }
 
     private fun openEditorSheet() {
@@ -87,14 +83,6 @@ class MainActivity : AppCompatActivity() {
         val seekRadius = view.findViewById<SeekBar>(R.id.editSeekRadius)
         val btnDone = view.findViewById<Button>(R.id.btnEditDone)
 
-        rgFont.check(
-            when (activeConfig.fontStyle) {
-                "handwriting" -> R.id.editFontHand
-                "digital" -> R.id.editFontDigital
-                "serif" -> R.id.editFontSerif
-                else -> R.id.editFontModern
-            }
-        )
         rgStyle.check(
             when (activeConfig.stylePreset) {
                 "neon" -> R.id.editStyleNeon
@@ -106,29 +94,40 @@ class MainActivity : AppCompatActivity() {
         seekAlpha.progress = activeConfig.alpha
         seekRadius.progress = activeConfig.radius
 
-        fun applyLiveEdits() {
-            val font = when (rgFont.checkedRadioButtonId) {
-                R.id.editFontHand -> "handwriting"
-                R.id.editFontDigital -> "digital"
-                R.id.editFontSerif -> "serif"
-                else -> "modern"
-            }
+        fun applyLiveEdits(overrideFont: Boolean = false) {
             val style = when (rgStyle.checkedRadioButtonId) {
                 R.id.editStyleNeon -> "neon"
                 R.id.editStyleGlass -> "glass"
                 R.id.editStyleMinimal -> "minimal"
                 else -> "orb"
             }
+            val updatedElements = if (overrideFont) {
+                val chosenFont = when (rgFont.checkedRadioButtonId) {
+                    R.id.editFontHand -> "Pacifico"
+                    R.id.editFontDigital -> "Orbitron"
+                    R.id.editFontSerif -> "Playfair Display"
+                    else -> "Montserrat"
+                }
+                activeConfig.elements.map { it.copy(fontName = chosenFont) }
+            } else activeConfig.elements
+
             activeConfig = activeConfig.copy(
-                fontStyle = font,
                 stylePreset = style,
                 alpha = seekAlpha.progress,
-                radius = seekRadius.progress
+                radius = seekRadius.progress,
+                elements = updatedElements
             )
-            updateActivePreview()
+            if (overrideFont) {
+                thread {
+                    FontDownloader.prefetchFonts(this, activeConfig)
+                    runOnUiThread { updateActivePreview() }
+                }
+            } else {
+                updateActivePreview()
+            }
         }
 
-        rgFont.setOnCheckedChangeListener { _, _ -> applyLiveEdits() }
+        rgFont.setOnCheckedChangeListener { _, _ -> applyLiveEdits(overrideFont = true) }
         rgStyle.setOnCheckedChangeListener { _, _ -> applyLiveEdits() }
 
         val seekListener = object : SeekBar.OnSeekBarChangeListener {
@@ -161,7 +160,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     activeConfig = option
                     updateActivePreview()
-                    Toast.makeText(this@MainActivity, "Design selected! Tap ✏️ to tweak or Apply.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Selected! Tap ✏️ to tweak or Apply.", Toast.LENGTH_SHORT).show()
                 }
             }
             galleryContainer.addView(img)
@@ -174,9 +173,10 @@ class MainActivity : AppCompatActivity() {
         for (id in ids) {
             CustomWidgetProvider.updateAppWidget(this, manager, id)
         }
+        CustomWidgetProvider.scheduleNextMinuteTick(this)
     }
 
-    private fun uriToBase64Jpeg(uri: Uri): String {
+    private fun uriToBase64AndSaveBg(uri: Uri): String {
         val input = contentResolver.openInputStream(uri) ?: throw Exception("Cannot read image")
         val original = BitmapFactory.decodeStream(input)
         input.close()
@@ -191,8 +191,10 @@ class MainActivity : AppCompatActivity() {
         )
 
         val out = ByteArrayOutputStream()
-        resized.compress(Bitmap.CompressFormat.JPEG, 85, out)
-        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        resized.compress(Bitmap.CompressFormat.JPEG, 88, out)
+        val bytes = out.toByteArray()
+        WidgetPrefs.getPhotoBgFile(this).writeBytes(bytes)
+        return Base64.encodeToString(bytes, Base64.NO_WRAP)
     }
 
     private fun cloneWidgetFromPhoto(uri: Uri) {
@@ -203,11 +205,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnClonePhoto.isEnabled = false
-        btnClonePhoto.text = "📷 Analyzing Photo..."
+        btnClonePhoto.text = "📷 Cloning Exact Layout & Font..."
 
         thread {
             try {
-                val base64Image = uriToBase64Jpeg(uri)
+                val base64Image = uriToBase64AndSaveBg(uri)
                 val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
@@ -216,78 +218,46 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val instruction = """
-                    Look closely at this widget photo and recreate it as closely as possible as a working Android widget.
-                    Match the exact colors, gradient, border/glow style, corner roundness, font vibe, and content.
+                    Analyze this widget photo with extreme precision to clone it identically as a live Android Canvas widget.
                     Return ONLY a raw JSON object (no markdown, no code fences) with these exact keys:
-                    "widgetType": "clock" (if the photo shows a clock/time) or "text",
-                    "fontStyle": closest match from "modern", "handwriting", "digital", or "serif",
-                    "stylePreset": closest match from "orb", "neon", "glass", or "minimal",
-                    "emoji": 1 matching emoji if the widget has an icon/symbol, else "",
-                    "title": exact short heading from the photo (empty "" if widgetType is "clock"),
-                    "body": exact short subtitle/quote from the photo (or "" if none),
-                    "bgColor": exact primary background hex color from the photo,
-                    "bgColor2": exact secondary gradient hex color from the photo (same as bgColor if solid),
-                    "borderColor": exact border/accent/glow hex color from the photo,
-                    "textColor": exact text hex color from the photo,
-                    "showDate": true if the photo shows a date/day, else false,
-                    "showBattery": true if the photo shows battery %, else false,
-                    "alpha": integer 150-255 matching transparency,
-                    "radius": integer 0-80 matching corner roundness.
+                    "stylePreset": "orb", "neon", "glass", or "minimal",
+                    "bgColor": exact primary background hex color,
+                    "bgColor2": exact secondary gradient hex color (same as bgColor if solid),
+                    "borderColor": exact border/glow hex color,
+                    "usePhotoBg": false (set true ONLY if the background is a complex illustration/photograph that cannot be recreated with a gradient),
+                    "alpha": integer 150-255,
+                    "radius": integer 0-80,
+                    "elements": JSON array of EVERY visible text/clock/date/battery/emoji element in the photo. Each element MUST have:
+                      "type": "time", "date", "battery", or "text",
+                      "text": for "time" use Java SimpleDateFormat like "hh:mm" or "HH:mm"; for "date" use e.g. "EEE, MMM d"; for "battery" use "⚡%d%%"; for "text" use the exact text/emoji from the photo,
+                      "x": exact horizontal position from 0.05 (left) to 0.95 (right),
+                      "y": exact vertical baseline from 0.12 (top) to 0.92 (bottom),
+                      "size": exact text height ratio from 0.05 (tiny) to 0.48 (huge),
+                      "color": exact hex color of that text,
+                      "align": "left", "center", or "right",
+                      "fontName": the closest real Google Font name (e.g. "Caveat", "Pacifico", "Orbitron", "Bebas Neue", "Playfair Display", "Montserrat", "Press Start 2P", "Dancing Script"),
+                      "bold": true or false.
                 """.trimIndent()
 
                 val parts = JSONArray()
-                    .put(
-                        JSONObject().put(
-                            "inline_data",
-                            JSONObject()
-                                .put("mime_type", "image/jpeg")
-                                .put("data", base64Image)
-                        )
-                    )
+                    .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", base64Image)))
                     .put(JSONObject().put("text", instruction))
 
-                val payload = JSONObject().put(
-                    "contents",
-                    JSONArray().put(JSONObject().put("parts", parts))
-                )
-
+                val payload = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", parts)))
                 OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
 
                 val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
                 val responseText = stream.bufferedReader().readText()
-
-                if (conn.responseCode !in 200..299) {
-                    throw Exception("HTTP ${conn.responseCode}: $responseText")
-                }
+                if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}: $responseText")
 
                 val rawText = JSONObject(responseText)
-                    .getJSONArray("candidates")
-                    .getJSONObject(0)
-                    .getJSONObject("content")
-                    .getJSONArray("parts")
-                    .getJSONObject(0)
-                    .getString("text")
-                    .replace("```json", "")
-                    .replace("```", "")
-                    .trim()
+                    .getJSONArray("candidates").getJSONObject(0)
+                    .getJSONObject("content").getJSONArray("parts")
+                    .getJSONObject(0).getString("text")
+                    .replace("```json", "").replace("```", "").trim()
 
-                val obj = JSONObject(rawText)
-                val cloned = WidgetConfig(
-                    widgetType = obj.optString("widgetType", "clock"),
-                    fontStyle = obj.optString("fontStyle", "modern"),
-                    stylePreset = obj.optString("stylePreset", "minimal"),
-                    emoji = obj.optString("emoji", ""),
-                    title = obj.optString("title", ""),
-                    body = obj.optString("body", ""),
-                    bgColor = obj.optString("bgColor", "#1A103C"),
-                    bgColor2 = obj.optString("bgColor2", "#1A103C"),
-                    borderColor = obj.optString("borderColor", "#FFFFFF"),
-                    textColor = obj.optString("textColor", "#FFFFFF"),
-                    showDate = obj.optBoolean("showDate", false),
-                    showBattery = obj.optBoolean("showBattery", false),
-                    alpha = obj.optInt("alpha", 235).coerceIn(0, 255),
-                    radius = obj.optInt("radius", 36).coerceIn(0, 80)
-                )
+                val cloned = WidgetPrefs.fromJson(JSONObject(rawText))
+                FontDownloader.prefetchFonts(this, cloned)
 
                 runOnUiThread {
                     activeConfig = cloned
@@ -296,7 +266,7 @@ class MainActivity : AppCompatActivity() {
                     refreshHomeScreenWidgets()
                     btnClonePhoto.isEnabled = true
                     btnClonePhoto.text = "📷 Clone Widget from Photo"
-                    Toast.makeText(this, "Cloned & applied to your Home Screen!", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Exact clone applied to Home Screen!", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -334,79 +304,48 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val systemInstruction = """
-                    You are an elite mobile UI/UX widget designer.
-                    Create 3 distinctly different, stunning Android widget variations for the user's request.
+                    You are an elite Android widget designer. Create 3 distinctly different, stunning Canvas widget designs.
                     Return ONLY a raw JSON ARRAY of 3 objects (no markdown, no code fences).
-                    Each object must have these exact keys:
-                    "widgetType": "clock" or "text",
-                    "fontStyle": "modern", "handwriting", "digital", or "serif",
+                    Each object must have:
                     "stylePreset": "orb", "neon", "glass", or "minimal",
-                    "emoji": 1 matching emoji or "",
-                    "title": short heading (empty "" if widgetType is "clock"),
-                    "body": short aesthetic subtitle/quote (max 5 words),
                     "bgColor": start hex color,
                     "bgColor2": end hex color,
                     "borderColor": accent/glow hex color,
-                    "textColor": high-contrast hex color,
-                    "showDate": true or false,
-                    "showBattery": true or false,
+                    "usePhotoBg": false,
                     "alpha": integer 190-255,
-                    "radius": integer 24-64.
+                    "radius": integer 24-64,
+                    "elements": array of positioned elements (time, date, battery, text) with keys:
+                      "type" ("time", "date", "battery", "text"),
+                      "text" (format like "hh:mm", "EEE, MMM d", "⚡%d%%", or short text/emoji),
+                      "x" (0.08 to 0.92), "y" (0.15 to 0.90), "size" (0.06 to 0.42),
+                      "color" (hex), "align" ("left", "center", "right"),
+                      "fontName" (real Google Font like "Caveat", "Orbitron", "Playfair Display", "Bebas Neue", "Montserrat", "Pacifico"),
+                      "bold" (true/false).
                     User request: $userPrompt
                 """.trimIndent()
 
                 val payload = JSONObject().put(
                     "contents",
-                    JSONArray().put(
-                        JSONObject().put(
-                            "parts",
-                            JSONArray().put(JSONObject().put("text", systemInstruction))
-                        )
-                    )
+                    JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction))))
                 )
-
                 OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
 
                 val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
                 val responseText = stream.bufferedReader().readText()
-
-                if (conn.responseCode !in 200..299) {
-                    throw Exception("HTTP ${conn.responseCode}: $responseText")
-                }
+                if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}: $responseText")
 
                 val rawText = JSONObject(responseText)
-                    .getJSONArray("candidates")
-                    .getJSONObject(0)
-                    .getJSONObject("content")
-                    .getJSONArray("parts")
-                    .getJSONObject(0)
-                    .getString("text")
-                    .replace("```json", "")
-                    .replace("```", "")
-                    .trim()
+                    .getJSONArray("candidates").getJSONObject(0)
+                    .getJSONObject("content").getJSONArray("parts")
+                    .getJSONObject(0).getString("text")
+                    .replace("```json", "").replace("```", "").trim()
 
                 val jsonArray = JSONArray(rawText)
                 val designs = mutableListOf<WidgetConfig>()
                 for (i in 0 until jsonArray.length()) {
-                    val obj = jsonArray.getJSONObject(i)
-                    designs.add(
-                        WidgetConfig(
-                            widgetType = obj.optString("widgetType", "clock"),
-                            fontStyle = obj.optString("fontStyle", "modern"),
-                            stylePreset = obj.optString("stylePreset", "orb"),
-                            emoji = obj.optString("emoji", "✨"),
-                            title = obj.optString("title", ""),
-                            body = obj.optString("body", ""),
-                            bgColor = obj.optString("bgColor", "#1A103C"),
-                            bgColor2 = obj.optString("bgColor2", "#3B1D5E"),
-                            borderColor = obj.optString("borderColor", "#C084FC"),
-                            textColor = obj.optString("textColor", "#FFFFFF"),
-                            showDate = obj.optBoolean("showDate", true),
-                            showBattery = obj.optBoolean("showBattery", true),
-                            alpha = obj.optInt("alpha", 235).coerceIn(0, 255),
-                            radius = obj.optInt("radius", 44).coerceIn(0, 80)
-                        )
-                    )
+                    val cfg = WidgetPrefs.fromJson(jsonArray.getJSONObject(i))
+                    FontDownloader.prefetchFonts(this, cfg)
+                    designs.add(cfg)
                 }
 
                 runOnUiThread {
