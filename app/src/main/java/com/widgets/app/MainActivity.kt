@@ -2,15 +2,11 @@ package com.widgets.app
 
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStreamWriter
@@ -20,183 +16,141 @@ import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var previewContainer: FrameLayout
-    private lateinit var previewCard: LinearLayout
-    private lateinit var previewClock: TextClock
-    private lateinit var previewTitle: TextView
-    private lateinit var previewBody: TextView
-
+    private lateinit var activeWidgetPreview: ImageView
+    private lateinit var btnEditPencil: TextView
     private lateinit var etPrompt: EditText
-    private lateinit var rgType: RadioGroup
-    private lateinit var rgFont: RadioGroup
-    private lateinit var etTitle: EditText
-    private lateinit var etBody: EditText
-    private lateinit var etBgColor: EditText
-    private lateinit var etTextColor: EditText
-    private lateinit var seekAlpha: SeekBar
-    private lateinit var seekRadius: SeekBar
-    private lateinit var rgRatio: RadioGroup
     private lateinit var btnGenerate: Button
+    private lateinit var tvGalleryLabel: TextView
+    private lateinit var galleryContainer: LinearLayout
     private lateinit var btnSave: Button
 
-    private var currentStylePreset = "orb"
-    private var currentBgColor2 = "#3B1D5E"
-    private var currentBorderColor = "#C084FC"
-    private var currentEmoji = "✨"
-    private var currentShowDate = true
-    private var currentShowBattery = true
+    private var activeConfig: WidgetConfig = WidgetConfig()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        previewContainer = findViewById(R.id.previewContainer)
-        previewCard = findViewById(R.id.previewCard)
-        previewClock = findViewById(R.id.previewClock)
-        previewTitle = findViewById(R.id.previewTitle)
-        previewBody = findViewById(R.id.previewBody)
-
+        activeWidgetPreview = findViewById(R.id.activeWidgetPreview)
+        btnEditPencil = findViewById(R.id.btnEditPencil)
         etPrompt = findViewById(R.id.etPrompt)
-        rgType = findViewById(R.id.rgType)
-        rgFont = findViewById(R.id.rgFont)
-        etTitle = findViewById(R.id.etTitle)
-        etBody = findViewById(R.id.etBody)
-        etBgColor = findViewById(R.id.etBgColor)
-        etTextColor = findViewById(R.id.etTextColor)
-        seekAlpha = findViewById(R.id.seekAlpha)
-        seekRadius = findViewById(R.id.seekRadius)
-        rgRatio = findViewById(R.id.rgRatio)
         btnGenerate = findViewById(R.id.btnGenerate)
+        tvGalleryLabel = findViewById(R.id.tvGalleryLabel)
+        galleryContainer = findViewById(R.id.galleryContainer)
         btnSave = findViewById(R.id.btnSave)
 
-        applyConfigToInputs(WidgetPrefs.load(this))
-        updateLivePreview()
+        activeConfig = WidgetPrefs.load(this)
+        updateActivePreview()
 
-        val watcher = object : TextWatcher {
-            override fun afterTextChanged(s: Editable?) { updateLivePreview() }
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        btnEditPencil.setOnClickListener { openEditorSheet() }
+        btnGenerate.setOnClickListener { generate3DesignsWithAI() }
+
+        btnSave.setOnClickListener {
+            WidgetPrefs.save(this, activeConfig)
+            refreshHomeScreenWidgets()
+            Toast.makeText(this, "Applied! Check your Home Screen.", Toast.LENGTH_SHORT).show()
         }
-        etTitle.addTextChangedListener(watcher)
-        etBody.addTextChangedListener(watcher)
-        etBgColor.addTextChangedListener(watcher)
-        etTextColor.addTextChangedListener(watcher)
 
-        rgType.setOnCheckedChangeListener { _, _ -> updateLivePreview() }
-        rgFont.setOnCheckedChangeListener { _, _ -> updateLivePreview() }
+        // If user tapped the ✏️ pencil directly on the Home Screen widget
+        if (intent?.getBooleanExtra("open_editor", false) == true) {
+            openEditorSheet()
+        }
+    }
+
+    private fun updateActivePreview() {
+        val bmp = WidgetRenderer.createFullPreviewBitmap(this, activeConfig)
+        activeWidgetPreview.setImageBitmap(bmp)
+    }
+
+    private fun openEditorSheet() {
+        val dialog = BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.dialog_edit_widget, null)
+        dialog.setContentView(view)
+
+        val rgFont = view.findViewById<RadioGroup>(R.id.editRgFont)
+        val rgStyle = view.findViewById<RadioGroup>(R.id.editRgStyle)
+        val seekAlpha = view.findViewById<SeekBar>(R.id.editSeekAlpha)
+        val seekRadius = view.findViewById<SeekBar>(R.id.editSeekRadius)
+        val btnDone = view.findViewById<Button>(R.id.btnEditDone)
+
+        rgFont.check(
+            when (activeConfig.fontStyle) {
+                "handwriting" -> R.id.editFontHand
+                "digital" -> R.id.editFontDigital
+                "serif" -> R.id.editFontSerif
+                else -> R.id.editFontModern
+            }
+        )
+        rgStyle.check(
+            when (activeConfig.stylePreset) {
+                "neon" -> R.id.editStyleNeon
+                "glass" -> R.id.editStyleGlass
+                "minimal" -> R.id.editStyleMinimal
+                else -> R.id.editStyleOrb
+            }
+        )
+        seekAlpha.progress = activeConfig.alpha
+        seekRadius.progress = activeConfig.radius
+
+        fun applyLiveEdits() {
+            val font = when (rgFont.checkedRadioButtonId) {
+                R.id.editFontHand -> "handwriting"
+                R.id.editFontDigital -> "digital"
+                R.id.editFontSerif -> "serif"
+                else -> "modern"
+            }
+            val style = when (rgStyle.checkedRadioButtonId) {
+                R.id.editStyleNeon -> "neon"
+                R.id.editStyleGlass -> "glass"
+                R.id.editStyleMinimal -> "minimal"
+                else -> "orb"
+            }
+            activeConfig = activeConfig.copy(
+                fontStyle = font,
+                stylePreset = style,
+                alpha = seekAlpha.progress,
+                radius = seekRadius.progress
+            )
+            updateActivePreview()
+        }
+
+        rgFont.setOnCheckedChangeListener { _, _ -> applyLiveEdits() }
+        rgStyle.setOnCheckedChangeListener { _, _ -> applyLiveEdits() }
 
         val seekListener = object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) { updateLivePreview() }
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) { applyLiveEdits() }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         }
         seekAlpha.setOnSeekBarChangeListener(seekListener)
         seekRadius.setOnSeekBarChangeListener(seekListener)
 
-        rgRatio.setOnCheckedChangeListener { _, checkedId ->
-            val lp = previewContainer.layoutParams
-            val density = resources.displayMetrics.density
-            lp.height = when (checkedId) {
-                R.id.rbSmall -> (130 * density).toInt()
-                R.id.rbLarge -> (260 * density).toInt()
-                else -> (165 * density).toInt()
-            }
-            previewContainer.layoutParams = lp
-        }
-
-        btnGenerate.setOnClickListener { generateWithAI() }
-
-        btnSave.setOnClickListener {
-            WidgetPrefs.save(this, currentConfig())
+        btnDone.setOnClickListener {
+            WidgetPrefs.save(this, activeConfig)
             refreshHomeScreenWidgets()
-            Toast.makeText(this, "Saved! Your Home Screen Widget is updated.", Toast.LENGTH_LONG).show()
+            dialog.dismiss()
         }
+
+        dialog.show()
     }
 
-    private fun applyConfigToInputs(config: WidgetConfig) {
-        currentStylePreset = config.stylePreset
-        currentBgColor2 = config.bgColor2
-        currentBorderColor = config.borderColor
-        currentEmoji = config.emoji
-        currentShowDate = config.showDate
-        currentShowBattery = config.showBattery
+    private fun showGeneratedGallery(options: List<WidgetConfig>) {
+        galleryContainer.removeAllViews()
+        tvGalleryLabel.visibility = View.VISIBLE
 
-        rgType.check(if (config.widgetType == "clock") R.id.rbClock else R.id.rbText)
-        rgFont.check(
-            when (config.fontStyle) {
-                "handwriting" -> R.id.rbFontHandwriting
-                "digital" -> R.id.rbFontDigital
-                "serif" -> R.id.rbFontSerif
-                else -> R.id.rbFontModern
+        for (option in options) {
+            val img = ImageView(this).apply {
+                setImageBitmap(WidgetRenderer.createFullPreviewBitmap(this@MainActivity, option))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                adjustViewBounds = true
+                setPadding(0, 0, 0, 24)
+                setOnClickListener {
+                    activeConfig = option
+                    updateActivePreview()
+                    Toast.makeText(this@MainActivity, "Design selected! Tap ✏️ to tweak or Apply.", Toast.LENGTH_SHORT).show()
+                }
             }
-        )
-        etTitle.setText(config.title)
-        etBody.setText(config.body)
-        etBgColor.setText(config.bgColor)
-        etTextColor.setText(config.textColor)
-        seekAlpha.progress = config.alpha
-        seekRadius.progress = config.radius
-    }
-
-    private fun currentConfig(): WidgetConfig {
-        val type = if (rgType.checkedRadioButtonId == R.id.rbClock) "clock" else "text"
-        val font = when (rgFont.checkedRadioButtonId) {
-            R.id.rbFontHandwriting -> "handwriting"
-            R.id.rbFontDigital -> "digital"
-            R.id.rbFontSerif -> "serif"
-            else -> "modern"
+            galleryContainer.addView(img)
         }
-        return WidgetConfig(
-            widgetType = type,
-            fontStyle = font,
-            stylePreset = currentStylePreset,
-            emoji = currentEmoji,
-            title = etTitle.text.toString(),
-            body = etBody.text.toString(),
-            bgColor = etBgColor.text.toString().ifBlank { "#1A103C" },
-            bgColor2 = currentBgColor2,
-            borderColor = currentBorderColor,
-            textColor = etTextColor.text.toString().ifBlank { "#FFFFFF" },
-            showDate = currentShowDate,
-            showBattery = currentShowBattery,
-            alpha = seekAlpha.progress,
-            radius = seekRadius.progress
-        )
-    }
-
-    private fun updateLivePreview() {
-        val c = currentConfig()
-
-        val typeface = when (c.fontStyle) {
-            "handwriting" -> Typeface.create("cursive", Typeface.NORMAL)
-            "digital" -> Typeface.MONOSPACE
-            "serif" -> Typeface.SERIF
-            else -> Typeface.SANS_SERIF
-        }
-
-        previewClock.typeface = typeface
-        previewTitle.typeface = typeface
-        previewBody.typeface = typeface
-
-        if (c.widgetType == "clock") {
-            previewClock.visibility = View.VISIBLE
-            previewTitle.visibility = View.GONE
-        } else {
-            previewClock.visibility = View.GONE
-            previewTitle.visibility = View.VISIBLE
-        }
-
-        previewTitle.text = if (c.emoji.isNotBlank()) "${c.emoji} ${c.title}" else c.title
-        previewBody.text = c.body
-        previewBody.visibility = if (c.body.isBlank()) View.GONE else View.VISIBLE
-
-        val txtColor = try { Color.parseColor(c.textColor) } catch (e: Exception) { Color.WHITE }
-        previewClock.setTextColor(txtColor)
-        previewTitle.setTextColor(txtColor)
-        previewBody.setTextColor(txtColor)
-
-        val bmp = WidgetRenderer.createBackgroundBitmap(c)
-        previewCard.background = BitmapDrawable(resources, bmp)
     }
 
     private fun refreshHomeScreenWidgets() {
@@ -207,7 +161,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun generateWithAI() {
+    private fun generate3DesignsWithAI() {
         val apiKey = BuildConfig.GEMINI_API_KEY.trim()
         val userPrompt = etPrompt.text.toString().trim()
 
@@ -221,7 +175,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnGenerate.isEnabled = false
-        btnGenerate.text = "Designing..."
+        btnGenerate.text = "✨ Designing 3 Options..."
 
         thread {
             try {
@@ -233,21 +187,23 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val systemInstruction = """
-                    You are an elite mobile UI/UX widget designer. Design a stunning, aesthetic Android home screen widget.
-                    Return ONLY a raw JSON object (no markdown, no code fences) with these exact keys:
-                    "widgetType": "clock" (if user wants time/clock) or "text",
+                    You are an elite mobile UI/UX widget designer.
+                    Create 3 distinctly different, stunning Android widget variations for the user's request.
+                    Return ONLY a raw JSON ARRAY of 3 objects (no markdown, no code fences).
+                    Each object must have these exact keys:
+                    "widgetType": "clock" or "text",
                     "fontStyle": "modern", "handwriting", "digital", or "serif",
-                    "stylePreset": "orb" (glowing gradient orbs), "neon" (cyberpunk glowing border), "glass" (frosted glassmorphism), or "minimal",
-                    "emoji": 1 matching aesthetic emoji (e.g. "🌙", "⚡", "🌸", "🔥") or "",
-                    "title": short punchy heading (empty "" if widgetType is "clock"),
-                    "body": short aesthetic subtitle/quote (max 6 words),
-                    "bgColor": start hex color for gradient (rich, aesthetic palette),
-                    "bgColor2": end hex color for gradient (harmonious with bgColor),
+                    "stylePreset": "orb", "neon", "glass", or "minimal",
+                    "emoji": 1 matching emoji or "",
+                    "title": short heading (empty "" if widgetType is "clock"),
+                    "body": short aesthetic subtitle/quote (max 5 words),
+                    "bgColor": start hex color,
+                    "bgColor2": end hex color,
                     "borderColor": accent/glow hex color,
-                    "textColor": high-contrast hex color for text,
+                    "textColor": high-contrast hex color,
                     "showDate": true or false,
                     "showBattery": true or false,
-                    "alpha": integer 180-255,
+                    "alpha": integer 190-255,
                     "radius": integer 24-64.
                     User request: $userPrompt
                 """.trimIndent()
@@ -282,35 +238,44 @@ class MainActivity : AppCompatActivity() {
                     .replace("```", "")
                     .trim()
 
-                val json = JSONObject(rawText)
-                val newConfig = WidgetConfig(
-                    widgetType = json.optString("widgetType", "clock"),
-                    fontStyle = json.optString("fontStyle", "modern"),
-                    stylePreset = json.optString("stylePreset", "orb"),
-                    emoji = json.optString("emoji", "✨"),
-                    title = json.optString("title", ""),
-                    body = json.optString("body", ""),
-                    bgColor = json.optString("bgColor", "#1A103C"),
-                    bgColor2 = json.optString("bgColor2", "#3B1D5E"),
-                    borderColor = json.optString("borderColor", "#C084FC"),
-                    textColor = json.optString("textColor", "#FFFFFF"),
-                    showDate = json.optBoolean("showDate", true),
-                    showBattery = json.optBoolean("showBattery", true),
-                    alpha = json.optInt("alpha", 235).coerceIn(0, 255),
-                    radius = json.optInt("radius", 44).coerceIn(0, 80)
-                )
+                val jsonArray = JSONArray(rawText)
+                val designs = mutableListOf<WidgetConfig>()
+                for (i in 0 until jsonArray.length()) {
+                    val obj = jsonArray.getJSONObject(i)
+                    designs.add(
+                        WidgetConfig(
+                            widgetType = obj.optString("widgetType", "clock"),
+                            fontStyle = obj.optString("fontStyle", "modern"),
+                            stylePreset = obj.optString("stylePreset", "orb"),
+                            emoji = obj.optString("emoji", "✨"),
+                            title = obj.optString("title", ""),
+                            body = obj.optString("body", ""),
+                            bgColor = obj.optString("bgColor", "#1A103C"),
+                            bgColor2 = obj.optString("bgColor2", "#3B1D5E"),
+                            borderColor = obj.optString("borderColor", "#C084FC"),
+                            textColor = obj.optString("textColor", "#FFFFFF"),
+                            showDate = obj.optBoolean("showDate", true),
+                            showBattery = obj.optBoolean("showBattery", true),
+                            alpha = obj.optInt("alpha", 235).coerceIn(0, 255),
+                            radius = obj.optInt("radius", 44).coerceIn(0, 80)
+                        )
+                    )
+                }
 
                 runOnUiThread {
-                    applyConfigToInputs(newConfig)
-                    updateLivePreview()
+                    if (designs.isNotEmpty()) {
+                        activeConfig = designs[0]
+                        updateActivePreview()
+                        showGeneratedGallery(designs)
+                    }
                     btnGenerate.isEnabled = true
-                    btnGenerate.text = "Generate with AI"
+                    btnGenerate.text = "✨ Generate 3 Designs"
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     Toast.makeText(this, "AI Error: ${e.message}", Toast.LENGTH_LONG).show()
                     btnGenerate.isEnabled = true
-                    btnGenerate.text = "Generate with AI"
+                    btnGenerate.text = "✨ Generate 3 Designs"
                 }
             }
         }
