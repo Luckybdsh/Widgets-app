@@ -5,7 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
-import android.graphics.*
+import android.graphics.Color
 import android.view.View
 import android.widget.RemoteViews
 
@@ -30,17 +30,27 @@ class CustomWidgetProvider : AppWidgetProvider() {
             val config = WidgetPrefs.load(context)
             val views = RemoteViews(context.packageName, R.layout.widget_layout)
 
-            // Hide all font variants first
             val allIds = listOf(
                 R.id.clockModern, R.id.clockHandwriting, R.id.clockDigital, R.id.clockSerif,
                 R.id.titleModern, R.id.titleHandwriting, R.id.titleDigital, R.id.titleSerif,
                 R.id.bodyModern, R.id.bodyHandwriting, R.id.bodyDigital, R.id.bodySerif
             )
-            for (id in allIds) {
-                views.setViewVisibility(id, View.GONE)
-            }
+            for (id in allIds) views.setViewVisibility(id, View.GONE)
 
             val txtColor = try { Color.parseColor(config.textColor) } catch (e: Exception) { Color.WHITE }
+
+            // Top status bar: Emoji + Date + Live Battery
+            views.setTextViewText(R.id.widgetMetaLeft, config.emoji)
+            views.setTextColor(R.id.widgetMetaLeft, txtColor)
+            views.setViewVisibility(R.id.widgetMetaLeft, if (config.emoji.isNotBlank()) View.VISIBLE else View.GONE)
+
+            views.setTextColor(R.id.widgetDate, txtColor)
+            views.setViewVisibility(R.id.widgetDate, if (config.showDate) View.VISIBLE else View.GONE)
+
+            val pct = WidgetRenderer.getBatteryPercent(context)
+            views.setTextViewText(R.id.widgetBattery, "⚡$pct%")
+            views.setTextColor(R.id.widgetBattery, txtColor)
+            views.setViewVisibility(R.id.widgetBattery, if (config.showBattery) View.VISIBLE else View.GONE)
 
             val clockId = when (config.fontStyle) {
                 "handwriting" -> R.id.clockHandwriting
@@ -76,8 +86,7 @@ class CustomWidgetProvider : AppWidgetProvider() {
                 views.setTextColor(bodyId, txtColor)
             }
 
-            val bgBitmap = createRoundedBgBitmap(config.bgColor, config.alpha, config.radius.toFloat())
-            views.setImageViewBitmap(R.id.widgetBgImage, bgBitmap)
+            views.setImageViewBitmap(R.id.widgetBgImage, WidgetRenderer.createBackgroundBitmap(config))
 
             val intent = Intent(context, MainActivity::class.java)
             val pendingIntent = PendingIntent.getActivity(
@@ -86,19 +95,6 @@ class CustomWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widgetRoot, pendingIntent)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
-        }
-
-        private fun createRoundedBgBitmap(hexColor: String, alpha: Int, radius: Float): Bitmap {
-            val width = 400
-            val height = 220
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-            val baseColor = try { Color.parseColor(hexColor) } catch (e: Exception) { Color.DKGRAY }
-            paint.color = Color.argb(alpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
-            val rect = RectF(0f, 0f, width.toFloat(), height.toFloat())
-            canvas.drawRoundRect(rect, radius, radius, paint)
-            return bitmap
         }
     }
 }
