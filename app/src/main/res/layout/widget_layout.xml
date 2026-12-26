@@ -14,24 +14,129 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:gravity="center_vertical"
+        android:gravity="center"
         android:orientation="vertical"
         android:padding="16dp">
 
-        <TextView
-            android:id="@+id/widgetTitle"
-            android:layout_width="match_parent"
+        <!-- Live Digital Clocks (one per font family) -->
+        <TextClock
+            android:id="@+id/clockModern"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Widgets AI"
+            android:fontFamily="sans-serif-medium"
+            android:format12Hour="hh:mm a"
+            android:format24Hour="HH:mm"
+            android:textSize="34sp"
+            android:visibility="gone" />
+
+        <TextClock
+            android:id="@+id/clockHandwriting"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="cursive"
+            android:format12Hour="hh:mm a"
+            android:format24Hour="HH:mm"
+            android:textSize="38sp"
+            android:visibility="gone" />
+
+        <TextClock
+            android:id="@+id/clockDigital"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:format12Hour="hh:mm a"
+            android:format24Hour="HH:mm"
+            android:textSize="32sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextClock
+            android:id="@+id/clockSerif"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="serif"
+            android:format12Hour="hh:mm a"
+            android:format24Hour="HH:mm"
+            android:textSize="34sp"
+            android:visibility="gone" />
+
+        <!-- Titles (one per font family) -->
+        <TextView
+            android:id="@+id/titleModern"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
             android:textSize="18sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <TextView
-            android:id="@+id/widgetBody"
-            android:layout_width="match_parent"
+            android:id="@+id/titleHandwriting"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="cursive"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/titleDigital"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:textSize="17sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/titleSerif"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="serif"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <!-- Body Text (one per font family) -->
+        <TextView
+            android:id="@+id/bodyModern"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Open the app to generate or customize this widget."
-            android:textSize="14sp" />
+            android:fontFamily="sans-serif"
+            android:gravity="center"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/bodyHandwriting"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="cursive"
+            android:gravity="center"
+            android:textSize="18sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/bodyDigital"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/bodySerif"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="serif"
+            android:gravity="center"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
     </LinearLayout>
 </FrameLayout>
