@@ -14,6 +14,23 @@ import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.*
 
+data class AnalogClockConfig(
+    val enabled: Boolean = false,
+    val cx: Float = 0.5f,
+    val cy: Float = 0.5f,
+    val radius: Float = 0.42f,
+    val dialColor: String = "#111111",
+    val dialAlpha: Int = 255,
+    val ringColor: String = "#FFFFFF",
+    val ringWidth: Float = 6f,
+    val tickStyle: String = "lines",    // "none", "dots", "lines", "minimal4"
+    val tickColor: String = "#FFFFFF",
+    val hourHandColor: String = "#FFFFFF",
+    val minuteHandColor: String = "#FFFFFF",
+    val centerDotColor: String = "#FF3B30",
+    val handStyle: String = "rounded"   // "rounded", "sharp"
+)
+
 data class WidgetShape(
     val shape: String = "circle",       // "circle", "rect", "line"
     val x: Float = 0.5f,
@@ -45,7 +62,11 @@ data class WidgetElement(
     val glowColor: String = "#FFFFFF",
     val strokeWidth: Float = 0f,
     val strokeColor: String = "#000000",
-    val blendMode: String = "normal"
+    val blendMode: String = "normal",
+    val color2: String = "",
+    val shadowDx: Float = 0f,
+    val shadowDy: Float = 0f,
+    val shadowColor: String = "#000000"
 )
 
 data class WidgetConfig(
@@ -57,6 +78,7 @@ data class WidgetConfig(
     val alpha: Int = 255,
     val radius: Int = 40,
     val fontStyle: String = "custom",
+    val analogClock: AnalogClockConfig? = null,
     val shapes: List<WidgetShape> = emptyList(),
     val elements: List<WidgetElement> = listOf(
         WidgetElement("time", "hh:mm", 0.5f, 0.5f, 0.55f, "#FFFFFF", 255, "center", "Orbitron", 700, true)
@@ -76,6 +98,26 @@ object WidgetPrefs {
             put("alpha", config.alpha)
             put("radius", config.radius)
             put("fontStyle", config.fontStyle)
+
+            if (config.analogClock != null && config.analogClock.enabled) {
+                val ac = config.analogClock
+                put("analogClock", JSONObject().apply {
+                    put("enabled", true)
+                    put("cx", ac.cx.toDouble())
+                    put("cy", ac.cy.toDouble())
+                    put("radius", ac.radius.toDouble())
+                    put("dialColor", ac.dialColor)
+                    put("dialAlpha", ac.dialAlpha)
+                    put("ringColor", ac.ringColor)
+                    put("ringWidth", ac.ringWidth.toDouble())
+                    put("tickStyle", ac.tickStyle)
+                    put("tickColor", ac.tickColor)
+                    put("hourHandColor", ac.hourHandColor)
+                    put("minuteHandColor", ac.minuteHandColor)
+                    put("centerDotColor", ac.centerDotColor)
+                    put("handStyle", ac.handStyle)
+                })
+            }
 
             val shapeArr = JSONArray()
             for (s in config.shapes) {
@@ -115,6 +157,10 @@ object WidgetPrefs {
                     put("strokeWidth", el.strokeWidth.toDouble())
                     put("strokeColor", el.strokeColor)
                     put("blendMode", el.blendMode)
+                    put("color2", el.color2)
+                    put("shadowDx", el.shadowDx.toDouble())
+                    put("shadowDy", el.shadowDy.toDouble())
+                    put("shadowColor", el.shadowColor)
                 })
             }
             put("elements", arr)
@@ -134,6 +180,26 @@ object WidgetPrefs {
     }
 
     fun fromJson(obj: JSONObject): WidgetConfig {
+        val analogObj = obj.optJSONObject("analogClock")
+        val analogClock = if (analogObj != null && analogObj.optBoolean("enabled", false)) {
+            AnalogClockConfig(
+                enabled = true,
+                cx = analogObj.optDouble("cx", 0.5).toFloat().coerceIn(0.1f, 0.9f),
+                cy = analogObj.optDouble("cy", 0.5).toFloat().coerceIn(0.1f, 0.9f),
+                radius = analogObj.optDouble("radius", 0.42).toFloat().coerceIn(0.15f, 0.48f),
+                dialColor = analogObj.optString("dialColor", "#111111"),
+                dialAlpha = analogObj.optInt("dialAlpha", 255).coerceIn(0, 255),
+                ringColor = analogObj.optString("ringColor", "#FFFFFF"),
+                ringWidth = analogObj.optDouble("ringWidth", 6.0).toFloat().coerceIn(0f, 30f),
+                tickStyle = analogObj.optString("tickStyle", "lines"),
+                tickColor = analogObj.optString("tickColor", "#FFFFFF"),
+                hourHandColor = analogObj.optString("hourHandColor", "#FFFFFF"),
+                minuteHandColor = analogObj.optString("minuteHandColor", "#FFFFFF"),
+                centerDotColor = analogObj.optString("centerDotColor", "#FF3B30"),
+                handStyle = analogObj.optString("handStyle", "rounded")
+            )
+        } else null
+
         val shapes = mutableListOf<WidgetShape>()
         val sArr = obj.optJSONArray("shapes")
         if (sArr != null) {
@@ -178,13 +244,20 @@ object WidgetPrefs {
                         rotation = e.optDouble("rotation", 0.0).toFloat().coerceIn(-45f, 45f),
                         glowRadius = e.optDouble("glowRadius", 0.0).toFloat().coerceIn(0f, 50f),
                         glowColor = e.optString("glowColor", e.optString("color", "#FFFFFF")),
-                        strokeWidth = e.optDouble("strokeWidth", 0.0).toFloat().coerceIn(0f, 20f),
+                        strokeWidth = e.optDouble("strokeWidth", 0.0).toFloat().coerceIn(0f, 35f),
                         strokeColor = e.optString("strokeColor", "#000000"),
-                        blendMode = e.optString("blendMode", "normal")
+                        blendMode = e.optString("blendMode", "normal"),
+                        color2 = e.optString("color2", ""),
+                        shadowDx = e.optDouble("shadowDx", 0.0).toFloat().coerceIn(-25f, 25f),
+                        shadowDy = e.optDouble("shadowDy", 0.0).toFloat().coerceIn(-25f, 25f),
+                        shadowColor = e.optString("shadowColor", "#000000")
                     )
                 )
             }
         }
+
+        val finalElements = if (els.isNotEmpty() || analogClock != null) els else WidgetConfig().elements
+
         return WidgetConfig(
             bgType = obj.optString("bgType", if (obj.optBoolean("usePhotoBg", false)) "photo" else "solid"),
             stylePreset = obj.optString("stylePreset", "minimal"),
@@ -194,8 +267,9 @@ object WidgetPrefs {
             alpha = obj.optInt("alpha", 255).coerceIn(0, 255),
             radius = obj.optInt("radius", 40).coerceIn(0, 80),
             fontStyle = obj.optString("fontStyle", "custom"),
+            analogClock = analogClock,
             shapes = shapes,
-            elements = if (els.isNotEmpty()) els else WidgetConfig().elements
+            elements = finalElements
         )
     }
 
@@ -367,7 +441,80 @@ object WidgetRenderer {
             }
         }
 
-        // 3. Universal Typography Elements (Vertically Centered)
+        // 3. Analog / Non-Text Clock
+        config.analogClock?.takeIf { it.enabled }?.let { ac ->
+            val cx = width * ac.cx
+            val cy = height * ac.cy
+            val rad = height * ac.radius
+
+            if (ac.dialAlpha > 0) {
+                val dialPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = safeColor(ac.dialColor, "#111111", ac.dialAlpha)
+                }
+                canvas.drawCircle(cx, cy, rad, dialPaint)
+            }
+
+            if (ac.ringWidth > 0f) {
+                val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = ac.ringWidth
+                    color = safeColor(ac.ringColor, "#FFFFFF", 255)
+                }
+                canvas.drawCircle(cx, cy, rad, ringPaint)
+            }
+
+            if (ac.tickStyle != "none") {
+                val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = safeColor(ac.tickColor, "#FFFFFF", 220)
+                    strokeCap = Paint.Cap.ROUND
+                }
+                val count = if (ac.tickStyle == "minimal4") 4 else 12
+                for (i in 0 until count) {
+                    val angle = Math.toRadians((i * (360.0 / count)) - 90.0)
+                    val cosA = Math.cos(angle).toFloat()
+                    val sinA = Math.sin(angle).toFloat()
+                    if (ac.tickStyle == "dots") {
+                        canvas.drawCircle(cx + cosA * (rad * 0.84f), cy + sinA * (rad * 0.84f), rad * 0.04f, tickPaint)
+                    } else {
+                        tickPaint.strokeWidth = if (i % 3 == 0) rad * 0.045f else rad * 0.025f
+                        canvas.drawLine(
+                            cx + cosA * (rad * 0.78f), cy + sinA * (rad * 0.78f),
+                            cx + cosA * (rad * 0.90f), cy + sinA * (rad * 0.90f),
+                            tickPaint
+                        )
+                    }
+                }
+            }
+
+            val cal = Calendar.getInstance()
+            val hourAngle = ((cal.get(Calendar.HOUR) + cal.get(Calendar.MINUTE) / 60f) * 30f) - 90f
+            val minAngle = (cal.get(Calendar.MINUTE) * 6f) - 90f
+
+            fun drawHand(angleDeg: Float, length: Float, thickness: Float, colorHex: String) {
+                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = safeColor(colorHex, "#FFFFFF", 255)
+                    strokeWidth = thickness
+                    strokeCap = if (ac.handStyle == "sharp") Paint.Cap.BUTT else Paint.Cap.ROUND
+                }
+                val radAngle = Math.toRadians(angleDeg.toDouble())
+                canvas.drawLine(
+                    cx, cy,
+                    cx + Math.cos(radAngle).toFloat() * length,
+                    cy + Math.sin(radAngle).toFloat() * length,
+                    p
+                )
+            }
+
+            drawHand(hourAngle, rad * 0.52f, rad * 0.08f, ac.hourHandColor)
+            drawHand(minAngle, rad * 0.76f, rad * 0.055f, ac.minuteHandColor)
+
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = safeColor(ac.centerDotColor, "#FF3B30", 255)
+            }
+            canvas.drawCircle(cx, cy, rad * 0.065f, dotPaint)
+        }
+
+        // 4. Universal Typography Elements (with Heavy Text Styles)
         val now = Date()
         val battery = getBatteryPercent(context)
 
@@ -402,9 +549,6 @@ object WidgetRenderer {
                     "right" -> Paint.Align.RIGHT
                     else -> Paint.Align.CENTER
                 }
-                if (el.glowRadius > 0f) {
-                    setShadowLayer(el.glowRadius, 0f, 0f, safeColor(el.glowColor, el.color, 255))
-                }
                 when (el.blendMode) {
                     "screen" -> xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
                     "add" -> xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
@@ -414,14 +558,36 @@ object WidgetRenderer {
             val tx = width * el.x
             val ty = (height * el.y) - ((paint.descent() + paint.ascent()) / 2f)
 
+            if (el.color2.isNotBlank()) {
+                val c1 = safeColor(el.color, "#FFFFFF", el.alpha)
+                val c2 = safeColor(el.color2, el.color, el.alpha)
+                paint.shader = LinearGradient(
+                    tx, ty + paint.ascent(), tx, ty + paint.descent(),
+                    c1, c2, Shader.TileMode.CLAMP
+                )
+            }
+
+            if (el.shadowDx != 0f || el.shadowDy != 0f) {
+                paint.setShadowLayer(
+                    el.glowRadius.coerceAtLeast(2f),
+                    el.shadowDx, el.shadowDy,
+                    safeColor(el.shadowColor, "#000000", 220)
+                )
+            } else if (el.glowRadius > 0f) {
+                paint.setShadowLayer(el.glowRadius, 0f, 0f, safeColor(el.glowColor, el.color, 255))
+            }
+
             canvas.save()
             if (el.rotation != 0f) canvas.rotate(el.rotation, tx, ty)
 
             if (el.strokeWidth > 0f) {
                 val strokePaint = Paint(paint).apply {
                     style = Paint.Style.STROKE
-                    strokeWidth = el.strokeWidth
+                    strokeJoin = Paint.Join.ROUND
+                    strokeWidth = el.strokeWidth * 2f
                     color = safeColor(el.strokeColor, "#000000", el.alpha)
+                    shader = null
+                    xfermode = null
                     clearShadowLayer()
                 }
                 canvas.drawText(content, tx, ty, strokePaint)
@@ -432,7 +598,7 @@ object WidgetRenderer {
 
         canvas.restore()
 
-        // 4. Outer Border
+        // 5. Outer Border
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = if (config.stylePreset == "neon") 6f else 3f
