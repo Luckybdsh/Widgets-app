@@ -27,16 +27,24 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
+data class Hotspot(
+    val action: String, // "clock", "weather", "battery", "bluetooth", "calendar", "music", "wifi", "torch", "sound", "settings"
+    val x: Int,         // left % (0..100)
+    val y: Int,         // top % (0..100)
+    val w: Int,         // width % (1..100)
+    val h: Int          // height % (1..100)
+)
+
 data class WidgetConfig(
     val id: String = UUID.randomUUID().toString(),
     val html: String = DEFAULT_HTML,
-    val aspectRatio: String = "wide",   // "wide" (800x440), "square" (600x600), "tall" (500x700)
-    val quickAction: String = "",       // fallback action if tapZones is empty
-    val tapZones: Map<String, String> = emptyMap(), // keys: "tl", "tr", "bl", "br"
-    val stylePreset: String = "minimal",// "minimal", "neon", "glass", "orb"
+    val aspectRatio: String = "wide",
+    val quickAction: String = "",
+    val hotspots: List<Hotspot> = emptyList(),
+    val stylePreset: String = "minimal",
     val alpha: Int = 255,
     val radius: Int = 40,
-    val bgPhotoPath: String = ""        // optional custom background photo path
+    val bgPhotoPath: String = ""
 ) {
     companion object {
         const val DEFAULT_HTML = """
@@ -77,11 +85,19 @@ object WidgetPrefs {
         put("html", config.html)
         put("aspectRatio", config.aspectRatio)
         put("quickAction", config.quickAction)
-        val zonesObj = JSONObject()
-        for ((k, v) in config.tapZones) {
-            if (v.isNotBlank()) zonesObj.put(k, v.trim().lowercase())
+        val hsArr = JSONArray()
+        for (hs in config.hotspots) {
+            if (hs.action.isNotBlank()) {
+                hsArr.put(JSONObject().apply {
+                    put("action", hs.action.trim().lowercase())
+                    put("x", hs.x.coerceIn(0, 100))
+                    put("y", hs.y.coerceIn(0, 100))
+                    put("w", hs.w.coerceIn(1, 100))
+                    put("h", hs.h.coerceIn(1, 100))
+                })
+            }
         }
-        put("tapZones", zonesObj)
+        put("hotspots", hsArr)
         put("stylePreset", config.stylePreset)
         put("alpha", config.alpha)
         put("radius", config.radius)
@@ -90,12 +106,23 @@ object WidgetPrefs {
 
     fun fromJson(obj: JSONObject): WidgetConfig {
         val rawHtml = obj.optString("html", "").trim()
-        val zonesMap = mutableMapOf<String, String>()
-        val zonesObj = obj.optJSONObject("tapZones")
-        if (zonesObj != null) {
-            for (key in listOf("tl", "tr", "bl", "br")) {
-                val act = zonesObj.optString(key, "").trim().lowercase()
-                if (act.isNotBlank()) zonesMap[key] = act
+        val hotspotsList = mutableListOf<Hotspot>()
+        val hsArr = obj.optJSONArray("hotspots")
+        if (hsArr != null) {
+            for (i in 0 until hsArr.length()) {
+                val item = hsArr.optJSONObject(i) ?: continue
+                val act = item.optString("action", "").trim().lowercase()
+                if (act.isNotBlank()) {
+                    hotspotsList.add(
+                        Hotspot(
+                            action = act,
+                            x = item.optInt("x", 0).coerceIn(0, 100),
+                            y = item.optInt("y", 0).coerceIn(0, 100),
+                            w = item.optInt("w", 100).coerceIn(1, 100),
+                            h = item.optInt("h", 100).coerceIn(1, 100)
+                        )
+                    )
+                }
             }
         }
         return WidgetConfig(
@@ -103,7 +130,7 @@ object WidgetPrefs {
             html = if (rawHtml.isNotBlank()) rawHtml else WidgetConfig.DEFAULT_HTML,
             aspectRatio = obj.optString("aspectRatio", "wide"),
             quickAction = obj.optString("quickAction", ""),
-            tapZones = zonesMap,
+            hotspots = hotspotsList,
             stylePreset = obj.optString("stylePreset", "minimal"),
             alpha = obj.optInt("alpha", 255).coerceIn(0, 255),
             radius = obj.optInt("radius", 40).coerceIn(0, 120),
