@@ -333,10 +333,14 @@ object HtmlWidgetRenderer {
 
             if (remainingMs > 0L) {
                 val mins = (remainingMs / 60000L).coerceAtLeast(1L)
-                if (mins >= 60L) "${mins / 60}h ${mins \% 60}m" else "${mins}m left"
+                val hrs = mins / 60L
+                val remMins = mins - (hrs * 60L)
+                if (mins >= 60L) "${hrs}h ${remMins}m" else "${mins}m left"
             } else {
                 val estMins = ((100 - pct).coerceAtLeast(5) * 1.2).toInt()
-                if (estMins >= 60) "${estMins / 60}h ${estMins \% 60}m" else "${estMins}m left"
+                val estHrs = estMins / 60
+                val estRemMins = estMins - (estHrs * 60)
+                if (estMins >= 60) "${estHrs}h ${estRemMins}m" else "${estMins}m left"
             }
         } else if (isFull) {
             "Charged"
@@ -681,7 +685,6 @@ object HtmlWidgetRenderer {
 
                 webView.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
-                        // Backup trigger if JS bridge doesn't fire quickly
                         mainHandler.postDelayed({ snapBitmap() }, 500L)
                     }
                 }
@@ -700,7 +703,6 @@ object HtmlWidgetRenderer {
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
 
-        // Edge-to-edge card with resolution-proportional corner radius (no awkward inset pad or 1.8x over-rounding)
         val minDim = minOf(w, h).toFloat()
         val rect = RectF(0f, 0f, w.toFloat(), h.toFloat())
         val r = (config.radius.toFloat() * (minDim / 440f)).coerceIn(0f, minDim / 2f)
