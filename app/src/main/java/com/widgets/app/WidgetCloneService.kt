@@ -113,14 +113,18 @@ class WidgetCloneService : Service() {
                 STRICT ACCURACY RULES:
                 1. Match exact background colors, gradients, borders, shadows, alignment, and relative proportions from the photo.
                 2. Scale everything cleanly to the exact pixel canvas (600x600 square, 800x440 wide, 500x700 tall) so nothing clips or overlaps.
-                3. Use live placeholders instead of hardcoded values:
-                   - Time & Alarm: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}, {{NEXT_ALARM}}
-                   - Date: {{DATE}}, {{DAY}}
+                3. Use ONLY these exact live placeholders (NEVER invent new ones):
+                   - Full Time: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}, {{NEXT_ALARM}}
+                   - Individual Clock Digits (USE THESE when each digit has a different color/style/overlap): {{H1}}, {{H2}}, {{M1}}, {{M2}}
+                   - Date & Calendar: {{DATE}}, {{DAY}}, {{MONTH}}, {{DAY_NUM}}, {{YEAR}}
                    - Battery: {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}
                    - Bluetooth: {{BT_NAME}}, {{BT_BATTERY}}
                    - System: {{RAM_USED}}, {{RAM_TOTAL}}, {{RAM_PCT}}, {{STORAGE_FREE}}, {{STORAGE_TOTAL}}, {{STORAGE_PCT}}
                    - Analog clock hands: rotate({{HOUR_DEG}}deg) and rotate({{MIN_DEG}}deg)
-                4. Use crisp inline <svg> for icons, dials, gauges, and shapes. No external URLs or external fonts.$retryNote
+                4. LAYOUT SAFETY: Always use CSS Flexbox/Grid. NEVER put {{HOUR}} or {{MINUTE}} into a single-digit slot (use {{H1}}, {{H2}}, {{M1}}, {{M2}} instead). Never use large negative margins that make digits unreadable or collide; if the photo has subtle overlapping digits, use at most -10px to -18px margin with `mix-blend-mode: screen` or semi-transparent colors.
+                5. Use crisp inline <svg> for icons, dials, gauges, and shapes. No external URLs or external fonts.$retryNote
+ 
+                
             """.trimIndent()
 
             val pass1Parts = JSONArray()
