@@ -175,13 +175,38 @@ class CustomWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private fun buildPendingIntentForAction(
+            context: Context,
+            appWidgetId: Int,
+            zoneIndex: Int,
+            action: String
+        ): PendingIntent {
+            val reqCode = appWidgetId * 20 + zoneIndex
+            return if (action == "torch" || action == "sound") {
+                val ctrlIntent = Intent(context, CustomWidgetProvider::class.java).apply {
+                    this.action = ACTION_QUICK_CONTROL
+                    putExtra(EXTRA_CONTROL_ACTION, action)
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                }
+                PendingIntent.getBroadcast(
+                    context, reqCode + 10, ctrlIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            } else {
+                val targetIntent = buildRedirectIntent(context, action)
+                PendingIntent.getActivity(
+                    context, reqCode, targetIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+        }
+
         private fun computeDynamicSize(appWidgetManager: AppWidgetManager, appWidgetId: Int): Pair<Int, Int> {
             val opts = appWidgetManager.getAppWidgetOptions(appWidgetId)
             val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
             val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
             if (minW <= 0 || minH <= 0) return Pair(0, 0)
 
-            // Scale dp cleanly to high-res pixel box while staying within binder limits
             val maxDim = 760f
             val scale = minOf(maxDim / maxOf(minW, minH), 2.5f)
             return Pair((minW * scale).toInt(), (minH * scale).toInt())
@@ -200,26 +225,20 @@ class CustomWidgetProvider : AppWidgetProvider() {
                 val views = RemoteViews(context.packageName, R.layout.widget_layout)
                 views.setImageViewBitmap(R.id.widgetCanvasImage, rendered)
 
-                val action = resolveAction(config)
-                val clickPending = if (action == "torch" || action == "sound") {
-                    val ctrlIntent = Intent(context, CustomWidgetProvider::class.java).apply {
-                        this.action = ACTION_QUICK_CONTROL
-                        putExtra(EXTRA_CONTROL_ACTION, action)
-                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                    }
-                    PendingIntent.getBroadcast(
-                        context, appWidgetId + 1000, ctrlIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                } else {
-                    val targetIntent = buildRedirectIntent(context, action)
-                    PendingIntent.getActivity(
-                        context, appWidgetId, targetIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
+                val fallbackAction = resolveAction(config)
+                val zones = listOf(
+                    Triple("tl", R.id.zoneTopLeft, 1),
+                    Triple("tr", R.id.zoneTopRight, 2),
+                    Triple("bl", R.id.zoneBottomLeft, 3),
+                    Triple("br", R.id.zoneBottomRight, 4)
+                )
+
+                for ((key, viewId, idx) in zones) {
+                    val zoneAction = config.tapZones[key]?.trim()?.lowercase()?.ifBlank { fallbackAction } ?: fallbackAction
+                    val pending = buildPendingIntentForAction(context, appWidgetId, idx, zoneAction)
+                    views.setOnClickPendingIntent(viewId, pending)
                 }
 
-                views.setOnClickPendingIntent(R.id.widgetRoot, clickPending)
                 appWidgetManager.updateAppWidget(appWidgetId, views)
                 onDone()
             }
