@@ -1,6 +1,9 @@
 package com.widgets.app
 
 import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import android.appwidget.AppWidgetManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -8,6 +11,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -16,6 +20,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CountDownTimer
 import android.util.Base64
 import android.view.Gravity
 import android.view.View
@@ -58,6 +63,15 @@ class MainActivity : AppCompatActivity() {
     private var btnRegeneratePreview: TextView? = null
     private var btnAiEditPreview: TextView? = null
     private var btnUndoPreview: TextView? = null
+
+    // Preview loading animation & countdown views
+    private var previewLoadingOverlay: LinearLayout? = null
+    private var tvLoadingBadge: TextView? = null
+    private var tvLoadingTitle: TextView? = null
+    private var tvLoadingSubtitle: TextView? = null
+    private var tvLoadingCountdown: TextView? = null
+    private var loadingTimer: CountDownTimer? = null
+    private var loadingPulseAnimator: ObjectAnimator? = null
 
     private var activeConfig: WidgetConfig = WidgetConfig()
     private val undoStack = ArrayDeque<WidgetConfig>()
@@ -111,6 +125,68 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        loadingTimer?.cancel()
+        loadingPulseAnimator?.cancel()
+    }
+
+    private fun showPreviewLoading(title: String, subtitle: String, estimatedSeconds: Int) {
+        runOnUiThread {
+            previewLoadingOverlay?.visibility = View.VISIBLE
+            tvLoadingTitle?.text = title
+            tvLoadingSubtitle?.text = subtitle
+
+            loadingPulseAnimator?.cancel()
+            tvLoadingBadge?.let { badge ->
+                loadingPulseAnimator = ObjectAnimator.ofPropertyValuesHolder(
+                    badge,
+                    PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.16f, 1f),
+                    PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.16f, 1f),
+                    PropertyValuesHolder.ofFloat(View.ALPHA, 0.75f, 1f, 0.75f)
+                ).apply {
+                    duration = 1200L
+                    repeatCount = ValueAnimator.INFINITE
+                    start()
+                }
+            }
+
+            startCountdown(estimatedSeconds)
+        }
+    }
+
+    private fun updatePreviewLoading(title: String, subtitle: String, estimatedSeconds: Int) {
+        runOnUiThread {
+            previewLoadingOverlay?.visibility = View.VISIBLE
+            tvLoadingTitle?.text = title
+            tvLoadingSubtitle?.text = subtitle
+            startCountdown(estimatedSeconds)
+        }
+    }
+
+    private fun startCountdown(seconds: Int) {
+        loadingTimer?.cancel()
+        tvLoadingCountdown?.text = "⏱ ~${seconds}s remaining"
+        loadingTimer = object : CountDownTimer(seconds * 1000L, 1000L) {
+            override fun onTick(millisUntilFinished: Long) {
+                val secLeft = ((millisUntilFinished + 999L) / 1000L).toInt()
+                tvLoadingCountdown?.text = "⏱ ~${secLeft}s remaining"
+            }
+
+            override fun onFinish() {
+                tvLoadingCountdown?.text = "⏱ Almost done..."
+            }
+        }.start()
+    }
+
+    private fun hidePreviewLoading() {
+        runOnUiThread {
+            loadingTimer?.cancel()
+            loadingPulseAnimator?.cancel()
+            previewLoadingOverlay?.visibility = View.GONE
+        }
+    }
+
     private fun extractCleanJson(raw: String, expectArray: Boolean = false): String {
         val cleaned = raw
             .replace("```json", "", ignoreCase = true)
@@ -127,7 +203,7 @@ class MainActivity : AppCompatActivity() {
         apiKey: String,
         payload: JSONObject,
         expectArray: Boolean = false,
-        models: List<String> = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash")
+        models: List<String> = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
     ): String {
         var lastError = "Unknown error"
 
@@ -137,8 +213,8 @@ class MainActivity : AppCompatActivity() {
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")
-                    connectTimeout = 12000
-                    readTimeout = 25000
+                    connectTimeout = 20000
+                    readTimeout = 60000
                     doOutput = true
                 }
 
@@ -158,12 +234,12 @@ class MainActivity : AppCompatActivity() {
 
                     lastError = "HTTP $code: $responseText"
                     if (code == 503 || code == 429) {
-                        Thread.sleep(1000L * attempt)
+                        Thread.sleep(1500L * attempt)
                     } else {
                         break
                     }
                 } catch (e: Exception) {
-                    lastError = e.message ?: "Timeout"
+                    lastError = e.message ?: "Network timeout"
                     break
                 } finally {
                     conn.disconnect()
@@ -767,6 +843,93 @@ class MainActivity : AppCompatActivity() {
             }
         }
         wrapper.addView(btnPlus)
+
+        // Animated loading overlay directly on the widget preview section
+        val loadingOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            elevation = dp(12).toFloat()
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(24).toFloat()
+                setColor(Color.parseColor("#DD0B0B12"))
+                setStroke(dp(1), Color.parseColor("#4438BDF8"))
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            visibility = View.GONE
+        }
+
+        val spinnerBox = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply {
+                setMargins(0, 0, 0, dp(12))
+            }
+        }
+
+        val progressBar = ProgressBar(this).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
+            layoutParams = FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER)
+        }
+
+        val badgeIcon = TextView(this).apply {
+            text = "✨"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER)
+        }
+        tvLoadingBadge = badgeIcon
+
+        spinnerBox.addView(progressBar)
+        spinnerBox.addView(badgeIcon)
+
+        val titleTv = TextView(this).apply {
+            text = "Cloning Widget..."
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }
+        tvLoadingTitle = titleTv
+
+        val subtitleTv = TextView(this).apply {
+            text = "Matching colors, layout & icons"
+            setTextColor(Color.parseColor("#A1A1AA"))
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(10))
+        }
+        tvLoadingSubtitle = subtitleTv
+
+        val countdownTv = TextView(this).apply {
+            text = "⏱ ~25s remaining"
+            setTextColor(Color.parseColor("#38BDF8"))
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#2638BDF8"))
+                setStroke(dp(1), Color.parseColor("#5538BDF8"))
+            }
+        }
+        tvLoadingCountdown = countdownTv
+
+        loadingOverlay.addView(spinnerBox)
+        loadingOverlay.addView(titleTv)
+        loadingOverlay.addView(subtitleTv)
+        loadingOverlay.addView(countdownTv)
+
+        previewLoadingOverlay = loadingOverlay
+        wrapper.addView(loadingOverlay)
+
         parent.addView(wrapper, index)
     }
 
@@ -820,6 +983,7 @@ class MainActivity : AppCompatActivity() {
         btnAiEditPreview?.text = "✨ Editing..."
         btnGenerate.isEnabled = false
         btnClonePhoto.isEnabled = false
+        showPreviewLoading("✨ Applying AI Edit", "Updating your widget layout...", 18)
 
         val currentSnapshot = activeConfig
 
@@ -868,6 +1032,7 @@ class MainActivity : AppCompatActivity() {
                 )
 
                 runOnUiThread {
+                    hidePreviewLoading()
                     pushUndoState()
                     activeConfig = edited
                     updateActivePreview()
@@ -881,6 +1046,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
+                    hidePreviewLoading()
                     Toast.makeText(this, "AI Edit Error: ${e.message}", Toast.LENGTH_LONG).show()
                     btnAiEditPreview?.isEnabled = true
                     btnAiEditPreview?.text = "✨ AI Edit"
@@ -1200,7 +1366,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun bitmapToBase64(bitmap: Bitmap, maxDim: Int = 768, quality: Int = 85): String {
+    private fun bitmapToBase64(bitmap: Bitmap, maxDim: Int = 1024, quality: Int = 92): String {
         val scale = minOf(maxDim.toFloat() / bitmap.width, maxDim.toFloat() / bitmap.height, 1f)
         val resized = if (scale < 1f) {
             Bitmap.createScaledBitmap(
@@ -1222,7 +1388,7 @@ class MainActivity : AppCompatActivity() {
         val input = contentResolver.openInputStream(uri) ?: throw Exception("Cannot read image")
         val original = BitmapFactory.decodeStream(input) ?: throw Exception("Invalid image")
         input.close()
-        val encoded = bitmapToBase64(original, maxDim = 768, quality = 85)
+        val encoded = bitmapToBase64(original, maxDim = 1024, quality = 92)
         original.recycle()
         return encoded
     }
@@ -1251,28 +1417,39 @@ class MainActivity : AppCompatActivity() {
         btnClonePhoto.isEnabled = false
         btnRegeneratePreview?.isEnabled = false
         btnAiEditPreview?.isEnabled = false
-        btnClonePhoto.text = if (isRegenerate) "↻ Pass 1/2: Re-cloning..." else "📷 Pass 1/2: Cloning..."
+        btnClonePhoto.text = "⏳ Cloning (Step 1/2)..."
+        showPreviewLoading(
+            title = if (isRegenerate) "↻ Step 1/2: Re-analyzing Photo" else "📷 Step 1/2: Building Base Widget",
+            subtitle = "Reading colors, typography & layout...",
+            estimatedSeconds = 25
+        )
 
         thread {
             try {
                 val refBase64 = uriToBase64(uri)
                 val retryNote = if (isRegenerate) {
-                    "\nRETRY: Fix any layout, alignment, color, or proportion mistakes from before."
+                    "\nRETRY: Pay extra attention to exact proportions, font sizes, background gradients, and icon geometry."
                 } else ""
 
                 val pass1Instruction = """
-                    Recreate this widget photo accurately using self-contained HTML + CSS + inline SVG.
+                    You are a pixel-accurate UI/SVG reverse-engineer. Recreate the attached widget photo as faithfully as possible using self-contained HTML + CSS + inline SVG.
                     Return ONLY raw JSON (no markdown) with these exact keys:
-                    "aspectRatio": "square" (600x600), "tall" (500x700), or "wide" (800x440),
-                    "radius": integer 0-90,
+                    "aspectRatio": "square" (600x600) if ~1:1, "tall" (500x700) if portrait, or "wide" (800x440) if landscape,
+                    "radius": integer 0-90 matching the widget corner roundness,
                     "quickAction": "clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|"",
-                    "html": a single root <div style="width:100%;height:100%;..."> (no <html>/<head>/<body> tags).
+                    "html": a single root <div style="width:100%;height:100%;..."> (no <html>, <head>, or <body> tags).
 
-                    RULES:
-                    1. Match exact background colors/gradients, proportions, font weights, alignment, and SVG icons.
-                    2. Scale cleanly to the canvas (600x600 square, 800x440 wide, 500x700 tall) with no clipping or overlap.
-                    3. Use live placeholders: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}, {{NEXT_ALARM}}, {{DATE}}, {{DAY}}, {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}, {{BT_NAME}}, {{BT_BATTERY}}, {{RAM_USED}}, {{RAM_TOTAL}}, {{RAM_PCT}}, {{STORAGE_FREE}}, {{STORAGE_TOTAL}}, {{STORAGE_PCT}}, rotate({{HOUR_DEG}}deg), rotate({{MIN_DEG}}deg).
-                    4. Inline <svg> only. No external URLs or fonts.$retryNote
+                    STRICT ACCURACY RULES:
+                    1. Match exact background colors, gradients, borders, shadows, alignment, and relative proportions from the photo.
+                    2. Scale everything cleanly to the exact pixel canvas (600x600 square, 800x440 wide, 500x700 tall) so nothing clips or overlaps.
+                    3. Use live placeholders instead of hardcoded values:
+                       - Time & Alarm: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}, {{NEXT_ALARM}}
+                       - Date: {{DATE}}, {{DAY}}
+                       - Battery: {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}
+                       - Bluetooth: {{BT_NAME}}, {{BT_BATTERY}}
+                       - System: {{RAM_USED}}, {{RAM_TOTAL}}, {{RAM_PCT}}, {{STORAGE_FREE}}, {{STORAGE_TOTAL}}, {{STORAGE_PCT}}
+                       - Analog clock hands: rotate({{HOUR_DEG}}deg) and rotate({{MIN_DEG}}deg)
+                    4. Use crisp inline <svg> for icons, dials, gauges, and shapes. No external URLs or external fonts.$retryNote
                 """.trimIndent()
 
                 val pass1Parts = JSONArray()
@@ -1285,39 +1462,42 @@ class MainActivity : AppCompatActivity() {
                         "generationConfig",
                         JSONObject()
                             .put("temperature", if (isRegenerate) 0.25 else 0.1)
-                            .put("maxOutputTokens", 3500)
                             .put("responseMimeType", "application/json")
                     )
 
-                // Fast Pass 1 with Flash-Lite
                 val pass1Raw = callGeminiWithRetry(
                     apiKey,
                     pass1Payload,
                     expectArray = false,
-                    models = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash")
+                    models = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
                 )
                 val pass1Config = WidgetPrefs.fromJson(JSONObject(pass1Raw)).copy(id = UUID.randomUUID().toString())
 
-                // Show Pass 1 immediately so the UI feels instant
+                // Render Pass 1 behind the overlay and move to visual-diff Pass 2
                 runOnUiThread {
                     pushUndoState()
                     activeConfig = pass1Config
                     updateActivePreview()
                     WidgetPrefs.save(this, activeConfig)
-                    btnClonePhoto.text = "🔍 Pass 2/2: Polishing..."
+                    btnClonePhoto.text = "🔍 Deep Polishing (Step 2/2)..."
+                    updatePreviewLoading(
+                        title = "🔍 Step 2/2: Deep Visual Polish",
+                        subtitle = "Comparing preview vs reference photo & fixing mismatches...",
+                        estimatedSeconds = 25
+                    )
                 }
 
-                // Pass 2: Visual comparison & refinement with 3.8 Flash
                 var finalConfig = pass1Config
                 try {
                     val renderedBmp = renderConfigSync(pass1Config)
                     if (renderedBmp != null) {
-                        val renderedBase64 = bitmapToBase64(renderedBmp, maxDim = 640, quality = 85)
+                        val renderedBase64 = bitmapToBase64(renderedBmp, maxDim = 800, quality = 92)
                         renderedBmp.recycle()
 
                         val pass2Instruction = """
+                            You are performing a strict pixel-level visual QA audit.
                             IMAGE 1 is the target reference widget photo.
-                            IMAGE 2 is the rendered preview of the HTML/SVG below.
+                            IMAGE 2 is the current rendered preview of the HTML/SVG below.
 
                             CURRENT CONFIG:
                             aspectRatio: "${pass1Config.aspectRatio}"
@@ -1326,9 +1506,14 @@ class MainActivity : AppCompatActivity() {
                             html:
                             ${pass1Config.html}
 
-                            Fix every visual mismatch between IMAGE 2 and IMAGE 1 (colors, gradients, font sizes/alignment, spacing, SVG icons, aspectRatio, radius).
-                            Return ONLY raw JSON with keys: "aspectRatio", "radius", "quickAction", "html".
-                            Keep all live placeholders intact. No external URLs or fonts.
+                            Return ONLY raw JSON (no markdown) with these exact keys IN THIS ORDER:
+                            1. "visualDiff": an array of 4 to 6 specific visual differences where IMAGE 2 fails to match IMAGE 1 (exact color/gradient shade, font size/weight, element position, spacing/padding, missing/distorted SVG icons, border/shadow, aspect ratio or corner radius).
+                            2. "aspectRatio": corrected "square" | "tall" | "wide"
+                            3. "radius": corrected integer 0-90
+                            4. "quickAction": corrected action string
+                            5. "html": completely rewritten/fixed single root <div style="width:100%;height:100%;..."> that resolves EVERY SINGLE item listed in "visualDiff".
+
+                            Do NOT return the same HTML unchanged. Keep all live placeholders ({{TIME}}, {{DATE}}, {{BATTERY}}, {{HOUR_DEG}}, {{MIN_DEG}}, etc.) intact. No external URLs or fonts.
                         """.trimIndent()
 
                         val pass2Parts = JSONArray()
@@ -1342,7 +1527,6 @@ class MainActivity : AppCompatActivity() {
                                 "generationConfig",
                                 JSONObject()
                                     .put("temperature", 0.1)
-                                    .put("maxOutputTokens", 3500)
                                     .put("responseMimeType", "application/json")
                             )
 
@@ -1350,7 +1534,7 @@ class MainActivity : AppCompatActivity() {
                             apiKey,
                             pass2Payload,
                             expectArray = false,
-                            models = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
+                            models = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
                         )
                         finalConfig = WidgetPrefs.fromJson(JSONObject(pass2Raw)).copy(id = pass1Config.id)
                     }
@@ -1359,6 +1543,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 runOnUiThread {
+                    hidePreviewLoading()
                     if (finalConfig != pass1Config) {
                         activeConfig = finalConfig
                         updateActivePreview()
@@ -1372,6 +1557,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
+                    hidePreviewLoading()
                     Toast.makeText(this, "Clone Error: ${e.message}", Toast.LENGTH_LONG).show()
                     btnClonePhoto.isEnabled = true
                     btnRegeneratePreview?.isEnabled = true
@@ -1402,6 +1588,11 @@ class MainActivity : AppCompatActivity() {
         btnRegeneratePreview?.isEnabled = false
         btnAiEditPreview?.isEnabled = false
         btnGenerate.text = "✨ Designing 3 Options..."
+        showPreviewLoading(
+            title = "✨ Designing 3 Widgets",
+            subtitle = "Crafting custom layouts from your prompt...",
+            estimatedSeconds = 20
+        )
 
         thread {
             try {
@@ -1434,6 +1625,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 runOnUiThread {
+                    hidePreviewLoading()
                     if (designs.isNotEmpty()) {
                         pushUndoState()
                         activeConfig = designs[0]
@@ -1447,6 +1639,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
+                    hidePreviewLoading()
                     Toast.makeText(this, "AI Error: ${e.message}", Toast.LENGTH_LONG).show()
                     btnGenerate.isEnabled = true
                     btnRegeneratePreview?.isEnabled = true
