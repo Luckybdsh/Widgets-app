@@ -2,87 +2,141 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0F111A"
-    android:fillViewport="true">
+    android:background="#09090D"
+    android:fillViewport="true"
+    android:scrollbars="none">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="20dp">
+        android:padding="18dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Widgets AI"
-            android:textColor="#FFFFFF"
-            android:textSize="26sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="18dp"
-            android:text="Describe a widget or upload any widget photo to clone it."
-            android:textColor="#94A3B8"
-            android:textSize="13sp" />
-
-        <!-- Active Widget Preview Stage with Top-Right Pencil Button -->
-        <FrameLayout
-            android:id="@+id/previewContainer"
+        <!-- Header -->
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="190dp"
-            android:layout_marginBottom="20dp"
-            android:background="#1A1D2E"
-            android:padding="14dp">
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingTop="4dp"
+            android:paddingBottom="14dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Widgets Studio"
+                    android:textColor="#FFFFFF"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="AI-powered multi-tasker widgets"
+                    android:textColor="#8E8E9A"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/btnEditPencil"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:background="#1C1C26"
+                android:gravity="center"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="🎨 Style"
+                android:textColor="#E4E4E7"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Preview Stage -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="230dp"
+            android:background="#12121A"
+            android:padding="12dp">
 
             <ImageView
                 android:id="@+id/activeWidgetPreview"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:contentDescription="Active Widget Preview"
                 android:scaleType="fitCenter" />
-
-            <TextView
-                android:id="@+id/btnEditPencil"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:layout_gravity="top|end"
-                android:layout_margin="4dp"
-                android:background="#AA000000"
-                android:gravity="center"
-                android:text="✏️"
-                android:textSize="16sp" />
         </FrameLayout>
 
-        <!-- Prompt & Photo Clone Card -->
+        <!-- Primary CTA -->
+        <Button
+            android:id="@+id/btnSave"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="14dp"
+            android:backgroundTint="#10B981"
+            android:text="＋ Place / Sync on Home Screen"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <!-- AI Creator Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#1B1E2E"
+            android:layout_marginTop="18dp"
+            android:background="#14141D"
             android:orientation="vertical"
-            android:padding="14dp"
-            android:layout_marginBottom="18dp">
+            android:padding="14dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="✨ Create or Clone"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:layout_marginBottom="10dp"
+                android:text="Try: &quot;Multi-tasker widget with clock, weather, battery &amp; calendar&quot;"
+                android:textColor="#8E8E9A"
+                android:textSize="12sp" />
 
             <EditText
                 android:id="@+id/etPrompt"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@android:color/transparent"
-                android:hint="e.g. Cyberpunk neon clock, Pastel sakura quote..."
+                android:background="#1C1C27"
+                android:gravity="top|start"
+                android:hint="Describe your widget..."
+                android:inputType="textMultiLine|textCapSentences"
                 android:minLines="2"
+                android:maxLines="4"
+                android:padding="12dp"
                 android:textColor="#FFFFFF"
-                android:textColorHint="#64748B"
-                android:textSize="15sp" />
+                android:textColorHint="#71717A"
+                android:textSize="14sp" />
 
             <Button
                 android:id="@+id/btnGenerate"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:layout_marginTop="12dp"
-                android:backgroundTint="#7C3AED"
+                android:backgroundTint="#2563EB"
                 android:text="✨ Generate 3 Designs"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <Button
@@ -90,21 +144,23 @@
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:layout_marginTop="8dp"
-                android:backgroundTint="#2563EB"
+                android:backgroundTint="#7C3AED"
                 android:text="📷 Clone Widget from Photo"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
+                android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- AI Generated Visual Gallery -->
+        <!-- Generated Gallery -->
         <TextView
             android:id="@+id/tvGalleryLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
             android:layout_marginBottom="10dp"
-            android:text="Tap a generated design to select it:"
-            android:textColor="#CBD5E1"
+            android:text="🎨 Generated Options (Tap to Preview)"
+            android:textColor="#E4E4E7"
             android:textSize="14sp"
             android:textStyle="bold"
             android:visibility="gone" />
@@ -113,20 +169,6 @@
             android:id="@+id/galleryContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:layout_marginBottom="18dp" />
-
-        <!-- Apply Button -->
-        <Button
-            android:id="@+id/btnSave"
-            android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:backgroundTint="#10B981"
-            android:text="Apply to Home Screen Widget"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF"
-            android:textSize="15sp"
-            android:textStyle="bold" />
-
+            android:orientation="vertical" />
     </LinearLayout>
 </ScrollView>
