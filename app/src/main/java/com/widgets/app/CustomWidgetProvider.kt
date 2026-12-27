@@ -122,6 +122,13 @@ class CustomWidgetProvider : AppWidgetProvider() {
         private const val ACTION_QUICK_CONTROL = "com.widgets.app.ACTION_QUICK_CONTROL"
         private const val EXTRA_CONTROL_ACTION = "extra_control_action"
 
+        private val GRID_CELL_IDS = arrayOf(
+            intArrayOf(R.id.cell_0_0, R.id.cell_0_1, R.id.cell_0_2, R.id.cell_0_3),
+            intArrayOf(R.id.cell_1_0, R.id.cell_1_1, R.id.cell_1_2, R.id.cell_1_3),
+            intArrayOf(R.id.cell_2_0, R.id.cell_2_1, R.id.cell_2_2, R.id.cell_2_3),
+            intArrayOf(R.id.cell_3_0, R.id.cell_3_1, R.id.cell_3_2, R.id.cell_3_3)
+        )
+
         private fun resolveAction(config: WidgetConfig): String {
             val explicit = config.quickAction.trim().lowercase()
             if (explicit.isNotBlank()) return explicit
@@ -136,6 +143,16 @@ class CustomWidgetProvider : AppWidgetProvider() {
                 html.contains("{{date}}") || html.contains("{{day}}") -> "calendar"
                 else -> ""
             }
+        }
+
+        private fun resolveActionAtPoint(config: WidgetConfig, cx: Float, cy: Float, fallback: String): String {
+            // Pick the smallest (most specific) AI hotspot containing this cell's center
+            val match = config.hotspots
+                .filter { hs ->
+                    cx >= hs.x && cx <= (hs.x + hs.w) && cy >= hs.y && cy <= (hs.y + hs.h)
+                }
+                .minByOrNull { it.w * it.h }
+            return match?.action?.ifBlank { fallback } ?: fallback
         }
 
         private fun buildRedirectIntent(context: Context, action: String): Intent {
@@ -178,10 +195,10 @@ class CustomWidgetProvider : AppWidgetProvider() {
         private fun buildPendingIntentForAction(
             context: Context,
             appWidgetId: Int,
-            zoneIndex: Int,
+            cellIndex: Int,
             action: String
         ): PendingIntent {
-            val reqCode = appWidgetId * 20 + zoneIndex
+            val reqCode = appWidgetId * 40 + cellIndex
             return if (action == "torch" || action == "sound") {
                 val ctrlIntent = Intent(context, CustomWidgetProvider::class.java).apply {
                     this.action = ACTION_QUICK_CONTROL
@@ -189,7 +206,7 @@ class CustomWidgetProvider : AppWidgetProvider() {
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                 }
                 PendingIntent.getBroadcast(
-                    context, reqCode + 10, ctrlIntent,
+                    context, reqCode + 20, ctrlIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             } else {
@@ -225,18 +242,17 @@ class CustomWidgetProvider : AppWidgetProvider() {
                 val views = RemoteViews(context.packageName, R.layout.widget_layout)
                 views.setImageViewBitmap(R.id.widgetCanvasImage, rendered)
 
-                val fallbackAction = resolveAction(config)
-                val zones = listOf(
-                    Triple("tl", R.id.zoneTopLeft, 1),
-                    Triple("tr", R.id.zoneTopRight, 2),
-                    Triple("bl", R.id.zoneBottomLeft, 3),
-                    Triple("br", R.id.zoneBottomRight, 4)
-                )
-
-                for ((key, viewId, idx) in zones) {
-                    val zoneAction = config.tapZones[key]?.trim()?.lowercase()?.ifBlank { fallbackAction } ?: fallbackAction
-                    val pending = buildPendingIntentForAction(context, appWidgetId, idx, zoneAction)
-                    views.setOnClickPendingIntent(viewId, pending)
+                val fallback = resolveAction(config)
+                var cellIndex = 0
+                for (row in 0..3) {
+                    val cy = row * 25f + 12.5f
+                    for (col in 0..3) {
+                        val cx = col * 25f + 12.5f
+                        val action = resolveActionAtPoint(config, cx, cy, fallback)
+                        val pending = buildPendingIntentForAction(context, appWidgetId, cellIndex, action)
+                        views.setOnClickPendingIntent(GRID_CELL_IDS[row][col], pending)
+                        cellIndex++
+                    }
                 }
 
                 appWidgetManager.updateAppWidget(appWidgetId, views)
