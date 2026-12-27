@@ -1066,13 +1066,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun selectTab(tabIndex: Int) {
+        private fun selectTab(tabIndex: Int) {
         homeTabView.visibility = if (tabIndex == 0) View.VISIBLE else View.GONE
         libraryTabView.visibility = if (tabIndex == 1) View.VISIBLE else View.GONE
         exploreTabView.visibility = if (tabIndex == 2) View.VISIBLE else View.GONE
         settingsTabView.visibility = if (tabIndex == 3) View.VISIBLE else View.GONE
 
         if (tabIndex == 1) refreshLibraryUI()
+        if (tabIndex == 2) populateExploreTemplates(forceRefresh = true)
 
         val tabs = listOf(navStudioTab, navLibraryTab, navExploreTab, navSettingsTab)
         tabs.forEachIndexed { idx, tab ->
@@ -1084,6 +1085,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+
 
     private fun uploadJsonForShortKey(jsonPayload: String): String {
         val bytes = jsonPayload.toByteArray(Charsets.UTF_8)
