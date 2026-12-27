@@ -8,16 +8,9 @@ import kotlin.concurrent.thread
 
 object ExploreWidgets {
 
-    /**
-     * 👇 PASTE YOUR WIDGET IMPORT CODES HERE 👇
-     * Supports:
-     *  - Single widget codes: "WGT-xxxxxx"
-     *  - Full library backup codes: "LIB-xxxxxx" (adds ALL widgets inside that backup)
-     */
-    val EXPLORE_IMPORT_CODES = listOf(
-        // "WGT-abc1234",
-        // "LIB-xyz9876"
-    )
+    // Live GitHub raw URL — editing explore.json on GitHub updates all users instantly
+    private const val REMOTE_CONFIG_URL =
+        "https://raw.githubusercontent.com/Luckybdsh/Widgets-app/main/explore.json"
 
     @Volatile
     private var cachedWidgets: List<WidgetConfig>? = null
@@ -26,20 +19,43 @@ object ExploreWidgets {
         cachedWidgets = null
     }
 
+    private fun fetchRemoteCodes(): List<String> {
+        val codes = mutableListOf<String>()
+        try {
+            // Cache-buster query param ensures users get fresh edits right away
+            val url = URL("$REMOTE_CONFIG_URL?t=${System.currentTimeMillis() / 60000L}")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "WidgetsAI-Android/1.0")
+                connectTimeout = 10000
+                readTimeout = 10000
+            }
+            if (conn.responseCode in 200..299) {
+                val body = conn.inputStream.bufferedReader().readText().trim()
+                val arr = JSONObject(body).optJSONArray("codes")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val code = arr.optString(i, "").trim()
+                        if (code.isNotBlank()) codes.add(code)
+                    }
+                }
+            }
+            conn.disconnect()
+        } catch (_: Exception) {}
+        return codes
+    }
+
     fun fetchAll(forceRefresh: Boolean = false, onResult: (List<WidgetConfig>) -> Unit) {
         if (!forceRefresh && cachedWidgets != null) {
             onResult(cachedWidgets!!)
             return
         }
 
-        if (EXPLORE_IMPORT_CODES.isEmpty()) {
-            onResult(emptyList())
-            return
-        }
-
         thread {
+            val remoteCodes = fetchRemoteCodes()
             val loaded = mutableListOf<WidgetConfig>()
-            for (rawCode in EXPLORE_IMPORT_CODES) {
+
+            for (rawCode in remoteCodes) {
                 val cleanId = rawCode
                     .substringAfterLast("/")
                     .replace("WGT-", "", ignoreCase = true)
@@ -79,9 +95,7 @@ object ExploreWidgets {
                         }
                     }
                     conn.disconnect()
-                } catch (_: Exception) {
-                    // Skip broken/offline code without crashing the rest
-                }
+                } catch (_: Exception) {}
             }
 
             if (loaded.isNotEmpty()) {
