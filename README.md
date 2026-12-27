@@ -4,7 +4,7 @@
 
 ---
 <div align="center">
-  <a href="https://github.com/Luckybdsh/redial-pie/releases/download/V1.0/app-debug.apk">
+  <a href="https://github.com/Luckybdsh/Widgets-app/releases/download/V1.0/app-debug.apk">
     <img src="app/assets/download-button.svg" alt="Download" width="200"/>
   </a>
 </div>
