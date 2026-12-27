@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity() {
     private var btnRegeneratePreview: TextView? = null
     private var btnAiEditPreview: TextView? = null
     private var btnUndoPreview: TextView? = null
+    private var btnZonesPreview: TextView? = null
 
     // Preview loading animation & countdown views
     private var previewLoadingOverlay: LinearLayout? = null
@@ -101,6 +102,7 @@ class MainActivity : AppCompatActivity() {
         galleryContainer = homeTabView.findViewById(R.id.galleryContainer)
         btnSave = homeTabView.findViewById(R.id.btnSave)
 
+        styleUiCards()
         requestBluetoothPermissionIfNeeded()
 
         activeConfig = WidgetPrefs.load(this)
@@ -122,6 +124,27 @@ class MainActivity : AppCompatActivity() {
             } else {
                 pinWidgetToHomeScreen(activeConfig)
             }
+        }
+    }
+
+    private fun styleUiCards() {
+        btnEditPencil.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(18).toFloat()
+            setColor(Color.parseColor("#1C1C26"))
+            setStroke(dp(1), Color.parseColor("#2E2E3E"))
+        }
+        etPrompt.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(14).toFloat()
+            setColor(Color.parseColor("#1C1C27"))
+            setStroke(dp(1), Color.parseColor("#2E2E3E"))
+        }
+        (activeWidgetPreview.parent as? View)?.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(24).toFloat()
+            setColor(Color.parseColor("#12121A"))
+            setStroke(dp(1), Color.parseColor("#252535"))
         }
     }
 
@@ -317,7 +340,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupTabbedRootLayout() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0B0B0F"))
+            setBackgroundColor(Color.parseColor("#09090D"))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -340,13 +363,13 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(Color.parseColor("#0B0B0F"))
+            setBackgroundColor(Color.parseColor("#09090D"))
             visibility = View.GONE
         }
 
         val libInner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(22), dp(14), dp(24))
+            setPadding(dp(16), dp(22), dp(16), dp(24))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -365,7 +388,7 @@ class MainActivity : AppCompatActivity() {
         val libTitle = TextView(this).apply {
             text = "📚 Library"
             setTextColor(Color.WHITE)
-            textSize = 21f
+            textSize = 22f
             setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -380,7 +403,7 @@ class MainActivity : AppCompatActivity() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#27272A"))
+                setColor(Color.parseColor("#1C1C26"))
                 setStroke(dp(1), Color.parseColor("#3F3F46"))
             }
             layoutParams = LinearLayout.LayoutParams(
@@ -411,7 +434,7 @@ class MainActivity : AppCompatActivity() {
 
         val libSub = TextView(this).apply {
             text = "Tap to edit, + to place on Home Screen, or ⤴ to share UID."
-            setTextColor(Color.parseColor("#9CA3AF"))
+            setTextColor(Color.parseColor("#8E8E9A"))
             textSize = 12f
             setPadding(0, dp(6), 0, dp(16))
         }
@@ -431,21 +454,21 @@ class MainActivity : AppCompatActivity() {
         contentFrame.addView(libraryTabView)
 
         val divider = View(this).apply {
-            setBackgroundColor(Color.parseColor("#27272A"))
+            setBackgroundColor(Color.parseColor("#1F1F2B"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
         }
 
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#111116"))
-            setPadding(dp(12), dp(8), dp(12), dp(10))
+            setBackgroundColor(Color.parseColor("#0F0F16"))
+            setPadding(dp(14), dp(8), dp(14), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(64)
+                dp(62)
             )
         }
 
-        navHomeBtn = makeNavTab("🏠  Home") { selectTab(isLibrary = false) }
+        navHomeBtn = makeNavTab("🏠  Studio") { selectTab(isLibrary = false) }
         navLibraryBtn = makeNavTab("📚  Library") { selectTab(isLibrary = true) }
 
         bottomBar.addView(navHomeBtn)
@@ -456,6 +479,91 @@ class MainActivity : AppCompatActivity() {
         root.addView(bottomBar)
 
         setContentView(root)
+    }
+
+    private fun openTapZonesDialog() {
+        val actionLabels = arrayOf(
+            "Auto (Default)", "Clock / Alarms", "Weather", "Battery",
+            "Calendar", "Bluetooth", "Wi-Fi", "Music",
+            "Flashlight (Toggle)", "Sound / Vibrate (Toggle)", "Settings"
+        )
+        val actionValues = arrayOf(
+            "", "clock", "weather", "battery",
+            "calendar", "bluetooth", "wifi", "music",
+            "torch", "sound", "settings"
+        )
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(8))
+        }
+
+        val hint = TextView(this).apply {
+            text = "Assign a different app or toggle to each corner of this widget:"
+            setTextColor(Color.parseColor("#9CA3AF"))
+            textSize = 12f
+            setPadding(0, 0, 0, dp(12))
+        }
+        container.addView(hint)
+
+        val zoneMeta = listOf(
+            "tl" to "↖ Top-Left Tap",
+            "tr" to "↗ Top-Right Tap",
+            "bl" to "↙ Bottom-Left Tap",
+            "br" to "↘ Bottom-Right Tap"
+        )
+
+        val spinners = mutableMapOf<String, Spinner>()
+        for ((key, label) in zoneMeta) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 0, dp(10)) }
+            }
+
+            val tv = TextView(this).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            val spinner = Spinner(this).apply {
+                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, actionLabels)
+                val current = activeConfig.tapZones[key] ?: ""
+                val idx = actionValues.indexOf(current).coerceAtLeast(0)
+                setSelection(idx)
+                layoutParams = LinearLayout.LayoutParams(dp(165), LinearLayout.LayoutParams.WRAP_CONTENT)
+            }
+
+            spinners[key] = spinner
+            row.addView(tv)
+            row.addView(spinner)
+            container.addView(row)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("🎯 Multi-Tasker Tap Zones")
+            .setView(container)
+            .setPositiveButton("Save Zones") { _, _ ->
+                val updatedZones = mutableMapOf<String, String>()
+                for ((key, spinner) in spinners) {
+                    val chosen = actionValues[spinner.selectedItemPosition]
+                    if (chosen.isNotBlank()) updatedZones[key] = chosen
+                }
+                pushUndoState()
+                activeConfig = activeConfig.copy(tapZones = updatedZones)
+                WidgetPrefs.save(this, activeConfig)
+                val synced = syncMatchingHomeScreenWidgets(activeConfig)
+                val msg = if (synced > 0) "Tap zones saved & synced to Home Screen!" else "Tap zones saved!"
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun uploadJsonForShortKey(jsonPayload: String): String {
@@ -676,7 +784,7 @@ class MainActivity : AppCompatActivity() {
     private fun makeNavTab(label: String, onClick: () -> Unit): TextView {
         return TextView(this).apply {
             text = label
-            textSize = 15f
+            textSize = 14f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
@@ -770,11 +878,11 @@ class MainActivity : AppCompatActivity() {
             bgColorHex = "#D918181B",
             textColorHex = "#FFFFFF",
             strokeColorHex = "#55FFFFFF",
-            sizeDp = 38,
-            textSp = 19f
+            sizeDp = 36,
+            textSp = 18f
         ).apply {
-            val lp = FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP or Gravity.START)
-            lp.setMargins(dp(12), dp(12), 0, 0)
+            val lp = FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.START)
+            lp.setMargins(dp(8), dp(8), 0, 0)
             layoutParams = lp
             visibility = View.GONE
             setOnClickListener { performUndo() }
@@ -782,10 +890,37 @@ class MainActivity : AppCompatActivity() {
         btnUndoPreview = btnUndo
         wrapper.addView(btnUndo)
 
+        // Multi-Tasker Tap Zones Button
+        val btnZones = TextView(this).apply {
+            text = "🎯 Zones"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.parseColor("#E60F172A"))
+                setStroke(dp(1), Color.parseColor("#6638BDF8"))
+            }
+            elevation = dp(8).toFloat()
+            val lp = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                dp(34),
+                Gravity.TOP or Gravity.END
+            )
+            lp.setMargins(0, dp(8), dp(8), 0)
+            layoutParams = lp
+            setOnClickListener { openTapZonesDialog() }
+        }
+        btnZonesPreview = btnZones
+        wrapper.addView(btnZones)
+
         val btnAiEdit = TextView(this).apply {
             text = "✨ AI Edit"
             setTextColor(Color.WHITE)
-            textSize = 13f
+            textSize = 12f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             setPadding(dp(14), dp(8), dp(14), dp(8))
@@ -798,10 +933,10 @@ class MainActivity : AppCompatActivity() {
             elevation = dp(8).toFloat()
             val lp = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                dp(38),
+                dp(36),
                 Gravity.BOTTOM or Gravity.START
             )
-            lp.setMargins(dp(12), 0, 0, dp(14))
+            lp.setMargins(dp(8), 0, 0, dp(8))
             layoutParams = lp
             setOnClickListener { openAiEditDialog() }
         }
@@ -813,11 +948,11 @@ class MainActivity : AppCompatActivity() {
             bgColorHex = "#D918181B",
             textColorHex = "#FFFFFF",
             strokeColorHex = "#55FFFFFF",
-            sizeDp = 42,
-            textSp = 21f
+            sizeDp = 38,
+            textSp = 19f
         ).apply {
-            val lp = FrameLayout.LayoutParams(dp(42), dp(42), Gravity.BOTTOM or Gravity.END)
-            lp.setMargins(0, 0, dp(64), dp(12))
+            val lp = FrameLayout.LayoutParams(dp(38), dp(38), Gravity.BOTTOM or Gravity.END)
+            lp.setMargins(0, 0, dp(54), dp(8))
             layoutParams = lp
             setOnClickListener { regenerateLastWidget() }
         }
@@ -829,11 +964,11 @@ class MainActivity : AppCompatActivity() {
             bgColorHex = "#3B82F6",
             textColorHex = "#FFFFFF",
             strokeColorHex = "#66FFFFFF",
-            sizeDp = 42,
-            textSp = 24f
+            sizeDp = 38,
+            textSp = 22f
         ).apply {
-            val lp = FrameLayout.LayoutParams(dp(42), dp(42), Gravity.BOTTOM or Gravity.END)
-            lp.setMargins(0, 0, dp(12), dp(12))
+            val lp = FrameLayout.LayoutParams(dp(38), dp(38), Gravity.BOTTOM or Gravity.END)
+            lp.setMargins(0, 0, dp(8), dp(8))
             layoutParams = lp
             setOnClickListener {
                 WidgetPrefs.save(this@MainActivity, activeConfig)
@@ -854,8 +989,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(20), dp(20), dp(20))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(24).toFloat()
-                setColor(Color.parseColor("#DD0B0B12"))
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#E60B0B12"))
                 setStroke(dp(1), Color.parseColor("#4438BDF8"))
             }
             layoutParams = FrameLayout.LayoutParams(
@@ -866,22 +1001,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         val spinnerBox = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply {
-                setMargins(0, 0, 0, dp(12))
+            layoutParams = LinearLayout.LayoutParams(dp(60), dp(60)).apply {
+                setMargins(0, 0, 0, dp(10))
             }
         }
 
         val progressBar = ProgressBar(this).apply {
             isIndeterminate = true
             indeterminateTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
-            layoutParams = FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER)
         }
 
         val badgeIcon = TextView(this).apply {
             text = "✨"
-            textSize = 22f
+            textSize = 20f
             gravity = Gravity.CENTER
-            layoutParams = FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER)
         }
         tvLoadingBadge = badgeIcon
 
@@ -940,7 +1075,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val input = EditText(this).apply {
-            hint = "e.g. Make text neon green, add RAM % at bottom..."
+            hint = "e.g. Make text neon green, add weather on top right..."
             minLines = 2
             maxLines = 4
             setTextColor(Color.WHITE)
@@ -955,7 +1090,7 @@ class MainActivity : AppCompatActivity() {
         }
         container.addView(input)
 
-        val dialog = AlertDialog.Builder(this)
+        AlertDialog.Builder(this)
             .setTitle("✨ Edit Widget with AI")
             .setView(container)
             .setPositiveButton("Apply Edit") { _, _ ->
@@ -967,9 +1102,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("Cancel", null)
-            .create()
-
-        dialog.show()
+            .show()
     }
 
     private fun editActiveWidgetWithAI(editPrompt: String) {
@@ -997,6 +1130,7 @@ class MainActivity : AppCompatActivity() {
                     aspectRatio: "${currentSnapshot.aspectRatio}"
                     radius: ${currentSnapshot.radius}
                     quickAction: "${currentSnapshot.quickAction}"
+                    tapZones: ${WidgetPrefs.toJson(currentSnapshot).optJSONObject("tapZones")}
                     html:
                     ${currentSnapshot.html}
 
@@ -1007,6 +1141,7 @@ class MainActivity : AppCompatActivity() {
                     "aspectRatio": "wide" (800px x 440px), "square" (600px x 600px), or "tall" (500px x 700px),
                     "radius": integer 0-90,
                     "quickAction": "clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|"",
+                    "tapZones": {"tl": action, "tr": action, "bl": action, "br": action} mapping each corner to the widget section placed in that corner,
                     "html": the updated single root <div style="width:100%;height:100%;..."> (no <html>/<head>/<body> tags).
 
                     RULES:
@@ -1094,7 +1229,7 @@ class MainActivity : AppCompatActivity() {
 
         if (library.isEmpty()) {
             val emptyTv = TextView(this).apply {
-                text = "Your library is empty.\nGo to Home and tap + on any widget preview, or tap Import above."
+                text = "Your library is empty.\nGo to Studio and tap + on any widget preview, or tap Import above."
                 setTextColor(Color.parseColor("#9CA3AF"))
                 textSize = 14f
                 gravity = Gravity.CENTER
@@ -1137,8 +1272,8 @@ class MainActivity : AppCompatActivity() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(18).toFloat()
-                setColor(Color.parseColor("#16161D"))
-                setStroke(dp(1), Color.parseColor("#27272A"))
+                setColor(Color.parseColor("#14141D"))
+                setStroke(dp(1), Color.parseColor("#252535"))
             }
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
@@ -1358,7 +1493,7 @@ class MainActivity : AppCompatActivity() {
                     pushUndoState()
                     activeConfig = option
                     updateActivePreview()
-                    Toast.makeText(this@MainActivity, "Selected! Tap + on preview to save to Library.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Selected! Tap 🎯 Zones or + to save.", Toast.LENGTH_SHORT).show()
                 }
             }
             galleryContainer.addView(img)
@@ -1437,6 +1572,7 @@ class MainActivity : AppCompatActivity() {
                     "aspectRatio": "square" (600x600) if ~1:1, "tall" (500x700) if portrait, or "wide" (800x440) if landscape,
                     "radius": integer 0-90 matching the widget corner roundness,
                     "quickAction": "clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|"",
+                    "tapZones": {"tl": action, "tr": action, "bl": action, "br": action} — map each of the 4 quadrants (top-left, top-right, bottom-left, bottom-right) to the matching app/toggle ("clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|"") based on what is shown in that corner,
                     "html": a single root <div style="width:100%;height:100%;..."> (no <html>, <head>, or <body> tags).
 
                     STRICT ACCURACY RULES:
@@ -1473,7 +1609,6 @@ class MainActivity : AppCompatActivity() {
                 )
                 val pass1Config = WidgetPrefs.fromJson(JSONObject(pass1Raw)).copy(id = UUID.randomUUID().toString())
 
-                // Render Pass 1 behind the overlay and move to visual-diff Pass 2
                 runOnUiThread {
                     pushUndoState()
                     activeConfig = pass1Config
@@ -1503,17 +1638,19 @@ class MainActivity : AppCompatActivity() {
                             aspectRatio: "${pass1Config.aspectRatio}"
                             radius: ${pass1Config.radius}
                             quickAction: "${pass1Config.quickAction}"
+                            tapZones: ${WidgetPrefs.toJson(pass1Config).optJSONObject("tapZones")}
                             html:
                             ${pass1Config.html}
 
                             Return ONLY raw JSON (no markdown) with these exact keys IN THIS ORDER:
-                            1. "visualDiff": an array of 4 to 6 specific visual differences where IMAGE 2 fails to match IMAGE 1 (exact color/gradient shade, font size/weight, element position, spacing/padding, missing/distorted SVG icons, border/shadow, aspect ratio or corner radius).
+                            1. "visualDiff": an array of 4 to 6 specific visual differences where IMAGE 2 fails to match IMAGE 1.
                             2. "aspectRatio": corrected "square" | "tall" | "wide"
                             3. "radius": corrected integer 0-90
                             4. "quickAction": corrected action string
-                            5. "html": completely rewritten/fixed single root <div style="width:100%;height:100%;..."> that resolves EVERY SINGLE item listed in "visualDiff".
+                            5. "tapZones": {"tl": action, "tr": action, "bl": action, "br": action}
+                            6. "html": completely rewritten/fixed single root <div style="width:100%;height:100%;..."> that resolves EVERY SINGLE item listed in "visualDiff".
 
-                            Do NOT return the same HTML unchanged. Keep all live placeholders ({{TIME}}, {{DATE}}, {{BATTERY}}, {{HOUR_DEG}}, {{MIN_DEG}}, etc.) intact. No external URLs or fonts.
+                            Do NOT return the same HTML unchanged. Keep all live placeholders intact. No external URLs or fonts.
                         """.trimIndent()
 
                         val pass2Parts = JSONArray()
@@ -1553,7 +1690,7 @@ class MainActivity : AppCompatActivity() {
                     btnRegeneratePreview?.isEnabled = true
                     btnAiEditPreview?.isEnabled = true
                     btnClonePhoto.text = "📷 Clone Widget from Photo"
-                    Toast.makeText(this, "Cloned & polished! Tap + to save.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Cloned & polished! Tap 🎯 Zones to check tap actions.", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -1590,7 +1727,7 @@ class MainActivity : AppCompatActivity() {
         btnGenerate.text = "✨ Designing 3 Options..."
         showPreviewLoading(
             title = "✨ Designing 3 Widgets",
-            subtitle = "Crafting custom layouts from your prompt...",
+            subtitle = "Crafting multi-tasker layouts from your prompt...",
             estimatedSeconds = 20
         )
 
@@ -1601,7 +1738,8 @@ class MainActivity : AppCompatActivity() {
                     Return ONLY a raw JSON ARRAY of 3 objects (no markdown). Each object must have:
                     "aspectRatio": "wide" (800px x 440px), "square" (600px x 600px), or "tall" (500px x 700px),
                     "radius": integer 30-75,
-                    "quickAction": choose the best tap redirect ("clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|""),
+                    "quickAction": choose the best default tap redirect ("clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|""),
+                    "tapZones": {"tl": action, "tr": action, "bl": action, "br": action} — for multi-tasker widgets, place each feature cleanly in a quadrant (e.g. clock in top-left, weather in top-right, battery in bottom-left, calendar/music in bottom-right) and assign its exact action to that quadrant,
                     "html": a single root <div style="width:100%;height:100%;..."> (no <html>/<head>/<body> tags) using live placeholders:
                       {{TIME}}, {{TIME_24}}, {{DATE}}, {{DAY}}, {{NEXT_ALARM}}, {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}, {{BT_NAME}}, {{BT_BATTERY}}, {{RAM_USED}}, {{RAM_TOTAL}}, {{RAM_PCT}}, {{STORAGE_FREE}}, {{STORAGE_TOTAL}}, {{STORAGE_PCT}}, {{HOUR_DEG}}, {{MIN_DEG}}.
                     No external images or fonts. Keep comfortable padding so nothing clips or overlaps.
