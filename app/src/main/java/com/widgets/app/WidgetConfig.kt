@@ -16,7 +16,6 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
-import android.util.Base64
 import android.view.View
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -32,7 +31,8 @@ data class WidgetConfig(
     val id: String = UUID.randomUUID().toString(),
     val html: String = DEFAULT_HTML,
     val aspectRatio: String = "wide",   // "wide" (800x440), "square" (600x600), "tall" (500x700)
-    val quickAction: String = "",       // "", "clock", "weather", "battery", "bluetooth", "calendar", "music", "wifi", "torch", "sound", "settings"
+    val quickAction: String = "",       // fallback action if tapZones is empty
+    val tapZones: Map<String, String> = emptyMap(), // keys: "tl", "tr", "bl", "br"
     val stylePreset: String = "minimal",// "minimal", "neon", "glass", "orb"
     val alpha: Int = 255,
     val radius: Int = 40,
@@ -77,6 +77,11 @@ object WidgetPrefs {
         put("html", config.html)
         put("aspectRatio", config.aspectRatio)
         put("quickAction", config.quickAction)
+        val zonesObj = JSONObject()
+        for ((k, v) in config.tapZones) {
+            if (v.isNotBlank()) zonesObj.put(k, v.trim().lowercase())
+        }
+        put("tapZones", zonesObj)
         put("stylePreset", config.stylePreset)
         put("alpha", config.alpha)
         put("radius", config.radius)
@@ -85,11 +90,20 @@ object WidgetPrefs {
 
     fun fromJson(obj: JSONObject): WidgetConfig {
         val rawHtml = obj.optString("html", "").trim()
+        val zonesMap = mutableMapOf<String, String>()
+        val zonesObj = obj.optJSONObject("tapZones")
+        if (zonesObj != null) {
+            for (key in listOf("tl", "tr", "bl", "br")) {
+                val act = zonesObj.optString(key, "").trim().lowercase()
+                if (act.isNotBlank()) zonesMap[key] = act
+            }
+        }
         return WidgetConfig(
             id = obj.optString("id", "").ifBlank { UUID.randomUUID().toString() },
             html = if (rawHtml.isNotBlank()) rawHtml else WidgetConfig.DEFAULT_HTML,
             aspectRatio = obj.optString("aspectRatio", "wide"),
             quickAction = obj.optString("quickAction", ""),
+            tapZones = zonesMap,
             stylePreset = obj.optString("stylePreset", "minimal"),
             alpha = obj.optInt("alpha", 255).coerceIn(0, 255),
             radius = obj.optInt("radius", 40).coerceIn(0, 120),
@@ -477,7 +491,6 @@ object HtmlWidgetRenderer {
         canvas.save()
         canvas.clipPath(clipPath)
 
-        // Optional custom background photo (center-cropped behind the widget)
         if (config.bgPhotoPath.isNotBlank()) {
             val file = File(config.bgPhotoPath)
             if (file.exists()) {
