@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.*
 import android.os.BatteryManager
 import android.os.Build
@@ -17,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -26,6 +28,7 @@ import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class Hotspot(
     val action: String, // "clock", "weather", "battery", "bluetooth", "calendar", "music", "wifi", "torch", "sound", "settings"
@@ -51,16 +54,53 @@ data class WidgetConfig(
             <style>
               * { box-sizing: border-box; margin: 0; padding: 0; }
               .wrap {
-                width: 100%; height: 100%; background: #111114;
-                display: flex; flex-direction: column; align-items: center; justify-content: center;
-                font-family: sans-serif; color: #fff;
+                width: 100%; height: 100%;
+                background: radial-gradient(circle at 85% 15%, rgba(56,189,248,0.22), transparent 52%),
+                            linear-gradient(145deg, #16181F 0%, #0D0E12 100%);
+                display: flex; flex-direction: column; justify-content: space-between;
+                padding: 40px 48px;
+                font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; color: #F8FAFC;
               }
-              .time { font-size: 130px; font-weight: 800; letter-spacing: -4px; line-height: 1; }
-              .meta { margin-top: 16px; font-size: 28px; color: #9CA3AF; font-weight: 600; }
+              .top {
+                display: flex; justify-content: space-between; align-items: center;
+                font-size: 24px; font-weight: 600; color: rgba(248,250,252,0.62);
+                letter-spacing: 0.6px; text-transform: uppercase;
+              }
+              .pill {
+                background: rgba(255,255,255,0.08);
+                border: 1px solid rgba(255,255,255,0.12);
+                padding: 8px 18px; border-radius: 999px;
+                color: #38BDF8; font-size: 22px; font-weight: 700;
+              }
+              .time-row {
+                display: flex; align-items: baseline; gap: 14px;
+              }
+              .time {
+                font-size: 148px; font-weight: 800; letter-spacing: -5px; line-height: 0.95;
+                font-variant-numeric: tabular-nums;
+              }
+              .ampm {
+                font-size: 32px; font-weight: 700; color: rgba(248,250,252,0.45);
+              }
+              .bar-track {
+                width: 100%; height: 8px; border-radius: 999px;
+                background: rgba(255,255,255,0.10); overflow: hidden;
+              }
+              .bar-fill {
+                width: {{BATTERY}}%; height: 100%; border-radius: 999px;
+                background: linear-gradient(90deg, #38BDF8, #818CF8);
+              }
             </style>
             <div class="wrap">
-              <div class="time">{{TIME}}</div>
-              <div class="meta">{{DATE}} • ⚡ {{BATTERY}}%</div>
+              <div class="top">
+                <span>{{DATE}}</span>
+                <span class="pill">{{BATTERY}}% • {{BATTERY_STATUS}}</span>
+              </div>
+              <div class="time-row">
+                <div class="time">{{TIME}}</div>
+                <div class="ampm">{{AMPM}}</div>
+              </div>
+              <div class="bar-track"><div class="bar-fill"></div></div>
             </div>
         """
     }
@@ -232,15 +272,80 @@ object HtmlWidgetRenderer {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     data class BtInfo(val name: String, val battery: Int, val connected: Boolean)
+    private data class BatteryInfo(val pct: Int, val statusLabel: String, val etaLabel: String)
+    private data class DynamicPalette(val accent: String, val surface: String, val onSurface: String, val surfaceVariant: String)
 
-    private fun getBatteryInfo(context: Context): Pair<Int, Boolean> {
+    // Bundled local font declarations (place matching .ttf files in app/src/main/assets/fonts/)
+    private const val BUNDLED_FONT_CSS = """
+        @font-face { font-family: 'Plus Jakarta Sans'; src: url('file:///android_asset/fonts/PlusJakartaSans-Bold.ttf'); font-weight: 100 900; font-display: block; }
+        @font-face { font-family: 'Inter'; src: url('file:///android_asset/fonts/Inter-SemiBold.ttf'); font-weight: 100 900; font-display: block; }
+        @font-face { font-family: 'Bebas Neue'; src: url('file:///android_asset/fonts/BebasNeue-Regular.ttf'); font-weight: 100 900; font-display: block; }
+        @font-face { font-family: 'DotGothic16'; src: url('file:///android_asset/fonts/DotGothic16-Regular.ttf'); font-weight: 100 900; font-display: block; }
+        @font-face { font-family: 'Space Grotesk'; src: url('file:///android_asset/fonts/SpaceGrotesk-Bold.ttf'); font-weight: 100 900; font-display: block; }
+        @font-face { font-family: 'JetBrains Mono'; src: url('file:///android_asset/fonts/JetBrainsMono-Bold.ttf'); font-weight: 100 900; font-display: block; }
+        @font-face { font-family: 'Playfair Display'; src: url('file:///android_asset/fonts/PlayfairDisplay-Bold.ttf'); font-weight: 100 900; font-display: block; }
+    """
+
+    private fun colorToHex(color: Int): String = String.format("#%06X", 0xFFFFFF and color)
+
+    private fun getDynamicPalette(context: Context): DynamicPalette {
+        val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return try {
+                val accent = ContextCompat.getColor(context, if (isDark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600)
+                val surface = ContextCompat.getColor(context, if (isDark) android.R.color.system_neutral1_900 else android.R.color.system_neutral1_50)
+                val onSurface = ContextCompat.getColor(context, if (isDark) android.R.color.system_neutral1_50 else android.R.color.system_neutral1_900)
+                val variant = ContextCompat.getColor(context, if (isDark) android.R.color.system_neutral2_800 else android.R.color.system_neutral2_100)
+                DynamicPalette(colorToHex(accent), colorToHex(surface), colorToHex(onSurface), colorToHex(variant))
+            } catch (_: Exception) {
+                fallbackPalette(isDark)
+            }
+        }
+        return fallbackPalette(isDark)
+    }
+
+    private fun fallbackPalette(isDark: Boolean): DynamicPalette =
+        if (isDark) DynamicPalette("#38BDF8", "#111318", "#F8FAFC", "#1E222B")
+        else DynamicPalette("#0284C7", "#F8FAFC", "#0F172A", "#E2E8F0")
+
+    private fun getBatteryInfo(context: Context): BatteryInfo {
         val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
         val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val pct = if (level >= 0 && scale > 0) (level * 100) / scale else 100
-        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-        return Pair(pct, charging)
+        val isFull = status == BatteryManager.BATTERY_STATUS_FULL || pct >= 100
+        val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING
+
+        val statusLabel = when {
+            isFull -> "Full"
+            isCharging -> "Charging"
+            else -> "On Battery"
+        }
+
+        val etaLabel = if (isCharging) {
+            val remainingMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try {
+                    (context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager)
+                        ?.computeChargeTimeRemaining() ?: -1L
+                } catch (_: Exception) { -1L }
+            } else -1L
+
+            if (remainingMs > 0L) {
+                val mins = (remainingMs / 60000L).coerceAtLeast(1L)
+                if (mins >= 60L) "${mins / 60}h ${mins \% 60}m" else "${mins}m left"
+            } else {
+                val estMins = ((100 - pct).coerceAtLeast(5) * 1.2).toInt()
+                if (estMins >= 60) "${estMins / 60}h ${estMins \% 60}m" else "${estMins}m left"
+            }
+        } else if (isFull) {
+            "Charged"
+        } else {
+            val estHrs = String.format(Locale.US, "%.1f", (pct / 12.0).coerceAtLeast(0.5))
+            "~${estHrs}h left"
+        }
+
+        return BatteryInfo(pct, statusLabel, etaLabel)
     }
 
     private fun getBluetoothInfo(context: Context): BtInfo {
@@ -249,7 +354,7 @@ object HtmlWidgetRenderer {
                 val granted = ContextCompat.checkSelfPermission(
                     context, Manifest.permission.BLUETOOTH_CONNECT
                 ) == PackageManager.PERMISSION_GRANTED
-                if (!granted) return BtInfo("Earbuds", 85, false)
+                if (!granted) return BtInfo("Tap to Allow BT", 0, false)
             }
             val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
             val adapter = btManager?.adapter ?: return BtInfo("No Device", 0, false)
@@ -321,11 +426,12 @@ object HtmlWidgetRenderer {
     private fun injectLiveValues(context: Context, rawHtml: String): String {
         val now = Date()
         val cal = Calendar.getInstance()
-        val (batteryPct, isCharging) = getBatteryInfo(context)
+        val battery = getBatteryInfo(context)
         val bt = getBluetoothInfo(context)
         val (ramUsed, ramTotal, ramPct) = getRamInfo(context)
         val (storageFree, storageTotal, storagePct) = getStorageInfo()
         val nextAlarm = getNextAlarm(context)
+        val palette = getDynamicPalette(context)
 
         val time12 = SimpleDateFormat("hh:mm", Locale.getDefault()).format(now)
         val time24 = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)
@@ -334,18 +440,26 @@ object HtmlWidgetRenderer {
         val ampm = SimpleDateFormat("a", Locale.getDefault()).format(now)
         val dateStr = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now)
         val dayStr = SimpleDateFormat("EEEE", Locale.getDefault()).format(now)
-        val etaHrs = String.format(Locale.getDefault(), "%.1f", ((100 - batteryPct).coerceAtLeast(5)) / 40.0)
+        val dayShort = SimpleDateFormat("EEE", Locale.getDefault()).format(now).uppercase(Locale.getDefault())
         val hourDeg = ((cal.get(Calendar.HOUR) + cal.get(Calendar.MINUTE) / 60f) * 30f).toInt()
         val minDeg = (cal.get(Calendar.MINUTE) * 6f).toInt()
         val hour12NoPad = SimpleDateFormat("h", Locale.getDefault()).format(now)
         val hour24 = SimpleDateFormat("HH", Locale.getDefault()).format(now)
-                val h1 = hour.getOrNull(0)?.toString() ?: "0"
+        val h1 = hour.getOrNull(0)?.toString() ?: "0"
         val h2 = hour.getOrNull(1)?.toString() ?: "0"
         val m1 = minute.getOrNull(0)?.toString() ?: "0"
         val m2 = minute.getOrNull(1)?.toString() ?: "0"
         val monthUpper = SimpleDateFormat("MMMM", Locale.getDefault()).format(now).uppercase(Locale.getDefault())
+        val monthShort = SimpleDateFormat("MMM", Locale.getDefault()).format(now).uppercase(Locale.getDefault())
         val dayNum = SimpleDateFormat("d", Locale.getDefault()).format(now)
         val yearStr = SimpleDateFormat("yyyy", Locale.getDefault()).format(now)
+        val hourOfDay = cal.get(Calendar.HOUR_OF_DAY)
+        val greeting = when (hourOfDay) {
+            in 5..11 -> "Good Morning"
+            in 12..16 -> "Good Afternoon"
+            in 17..20 -> "Good Evening"
+            else -> "Good Night"
+        }
 
         var out = rawHtml
             .replace("{{TIME}}", time12, ignoreCase = true)
@@ -358,10 +472,16 @@ object HtmlWidgetRenderer {
             .replace("{{MIN}}", minute, ignoreCase = true)
             .replace("{{AMPM}}", ampm, ignoreCase = true)
             .replace("{{DATE}}", dateStr, ignoreCase = true)
+            .replace("{{DAY_SHORT}}", dayShort, ignoreCase = true)
             .replace("{{DAY}}", dayStr, ignoreCase = true)
-            .replace("{{BATTERY}}", batteryPct.toString(), ignoreCase = true)
-            .replace("{{BATTERY_STATUS}}", if (isCharging) "Charging" else "Charged", ignoreCase = true)
-            .replace("{{CHARGE_ETA}}", "$etaHrs hours", ignoreCase = true)
+            .replace("{{MONTH_SHORT}}", monthShort, ignoreCase = true)
+            .replace("{{MONTH}}", monthUpper, ignoreCase = true)
+            .replace("{{DAY_NUM}}", dayNum, ignoreCase = true)
+            .replace("{{YEAR}}", yearStr, ignoreCase = true)
+            .replace("{{GREETING}}", greeting, ignoreCase = true)
+            .replace("{{BATTERY}}", battery.pct.toString(), ignoreCase = true)
+            .replace("{{BATTERY_STATUS}}", battery.statusLabel, ignoreCase = true)
+            .replace("{{CHARGE_ETA}}", battery.etaLabel, ignoreCase = true)
             .replace("{{BT_NAME}}", bt.name, ignoreCase = true)
             .replace("{{BT_BATTERY}}", bt.battery.toString(), ignoreCase = true)
             .replace("{{HOUR_DEG}}", hourDeg.toString(), ignoreCase = true)
@@ -373,19 +493,18 @@ object HtmlWidgetRenderer {
             .replace("{{STORAGE_TOTAL}}", storageTotal, ignoreCase = true)
             .replace("{{STORAGE_PCT}}", storagePct.toString(), ignoreCase = true)
             .replace("{{NEXT_ALARM}}", nextAlarm, ignoreCase = true)
-                        .replace("{{H1}}", h1, ignoreCase = true)
+            .replace("{{H1}}", h1, ignoreCase = true)
             .replace("{{H2}}", h2, ignoreCase = true)
             .replace("{{M1}}", m1, ignoreCase = true)
             .replace("{{M2}}", m2, ignoreCase = true)
-            .replace("{{MONTH}}", monthUpper, ignoreCase = true)
-            .replace("{{DAY_NUM}}", dayNum, ignoreCase = true)
-            .replace("{{YEAR}}", yearStr, ignoreCase = true)
-
+            .replace("{{ACCENT}}", palette.accent, ignoreCase = true)
+            .replace("{{SURFACE}}", palette.surface, ignoreCase = true)
+            .replace("{{ON_SURFACE}}", palette.onSurface, ignoreCase = true)
+            .replace("{{SURFACE_VARIANT}}", palette.surfaceVariant, ignoreCase = true)
 
         out = Regex("\\{\\{[^}]+\\}\\}").replace(out, "")
         return out
     }
-
 
     fun renderToBitmap(
         context: Context,
@@ -394,16 +513,22 @@ object HtmlWidgetRenderer {
         targetH: Int = 0,
         onReady: (Bitmap) -> Unit
     ) {
-        val w = if (targetW > 0) targetW.coerceIn(260, 840) else when (config.aspectRatio) {
-            "square" -> 600
-            "tall" -> 500
-            else -> 800
+        val (designW, designH) = when (config.aspectRatio) {
+            "square" -> 600 to 600
+            "tall" -> 500 to 700
+            else -> 800 to 440
         }
-        val h = if (targetH > 0) targetH.coerceIn(200, 840) else when (config.aspectRatio) {
-            "square" -> 600
-            "tall" -> 700
-            else -> 440
-        }
+
+        val w = if (targetW > 0) targetW.coerceIn(280, 1120) else designW
+        val h = if (targetH > 0) targetH.coerceIn(200, 1120) else designH
+
+        // Proportionally scale the canonical design canvas to fill the exact launcher pixel bounds
+        val scale = minOf(w.toFloat() / designW.toFloat(), h.toFloat() / designH.toFloat())
+        val stageW = w.toFloat() / scale
+        val stageH = h.toFloat() / scale
+        val stageWCss = String.format(Locale.US, "%.2f", stageW)
+        val stageHCss = String.format(Locale.US, "%.2f", stageH)
+        val scaleCss = String.format(Locale.US, "%.4f", scale)
 
         val hasBgPhoto = config.bgPhotoPath.isNotBlank() && File(config.bgPhotoPath).exists()
         val effectiveBgAlpha = if (hasBgPhoto) 0.45f else (config.alpha.coerceIn(0, 255) / 255f)
@@ -417,7 +542,8 @@ object HtmlWidgetRenderer {
               <meta charset="utf-8" />
               <meta name="viewport" content="width=$w, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
               <style>
-                * { box-sizing: border-box; }
+                $BUNDLED_FONT_CSS
+                * { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
                 html, body {
                   width: ${w}px;
                   height: ${h}px;
@@ -425,16 +551,23 @@ object HtmlWidgetRenderer {
                   padding: 0;
                   overflow: hidden;
                   background: transparent;
-                  font-family: -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+                  font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, Roboto, sans-serif;
+                }
+                #widget-stage {
+                  width: ${stageWCss}px;
+                  height: ${stageHCss}px;
+                  transform: scale($scaleCss);
+                  transform-origin: 0 0;
+                  position: relative;
+                  overflow: hidden;
                 }
               </style>
             </head>
             <body>
-              $liveBody
+              <div id="widget-stage">$liveBody</div>
               <script>
                 (function() {
                   var a = $bgAlphaCss;
-                  if (a >= 0.99) return;
                   function applyBgAlpha(el) {
                     if (!el) return false;
                     var cs = window.getComputedStyle(el);
@@ -469,9 +602,31 @@ object HtmlWidgetRenderer {
                     }
                     return false;
                   }
-                  var first = document.body.firstElementChild;
-                  if (first && first.tagName === 'STYLE') first = first.nextElementSibling;
-                  if (!applyBgAlpha(first)) applyBgAlpha(document.body);
+
+                  if (a < 0.99) {
+                    var stage = document.getElementById('widget-stage');
+                    var first = stage ? stage.firstElementChild : document.body.firstElementChild;
+                    while (first && (first.tagName === 'STYLE' || first.tagName === 'SCRIPT')) {
+                      first = first.nextElementSibling;
+                    }
+                    if (!applyBgAlpha(first)) applyBgAlpha(stage);
+                  }
+
+                  function signalReady() {
+                    requestAnimationFrame(function() {
+                      requestAnimationFrame(function() {
+                        if (window.AndroidBridge && window.AndroidBridge.onReady) {
+                          window.AndroidBridge.onReady();
+                        }
+                      });
+                    });
+                  }
+
+                  if (document.fonts && document.fonts.ready) {
+                    document.fonts.ready.then(signalReady, signalReady);
+                  } else {
+                    signalReady();
+                  }
                 })();
               </script>
             </body>
@@ -486,6 +641,7 @@ object HtmlWidgetRenderer {
                 webView.setInitialScale(100)
                 webView.settings.apply {
                     javaScriptEnabled = true
+                    allowFileAccess = true
                     cacheMode = WebSettings.LOAD_DEFAULT
                     useWideViewPort = true
                     loadWithOverviewMode = false
@@ -498,10 +654,9 @@ object HtmlWidgetRenderer {
                 )
                 webView.layout(0, 0, w, h)
 
-                var delivered = false
+                val delivered = AtomicBoolean(false)
                 fun snapBitmap() {
-                    if (delivered) return
-                    delivered = true
+                    if (!delivered.compareAndSet(false, true)) return
                     try {
                         val rawBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                         val rawCanvas = Canvas(rawBmp)
@@ -509,6 +664,7 @@ object HtmlWidgetRenderer {
 
                         val finalBmp = applyFrameEffects(rawBmp, config)
                         rawBmp.recycle()
+                        webView.removeJavascriptInterface("AndroidBridge")
                         webView.destroy()
                         onReady(finalBmp)
                     } catch (_: Exception) {
@@ -516,14 +672,22 @@ object HtmlWidgetRenderer {
                     }
                 }
 
+                webView.addJavascriptInterface(object {
+                    @JavascriptInterface
+                    fun onReady() {
+                        mainHandler.post { snapBitmap() }
+                    }
+                }, "AndroidBridge")
+
                 webView.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
-                        mainHandler.postDelayed({ snapBitmap() }, 220L)
+                        // Backup trigger if JS bridge doesn't fire quickly
+                        mainHandler.postDelayed({ snapBitmap() }, 500L)
                     }
                 }
 
-                mainHandler.postDelayed({ snapBitmap() }, 2000L)
-                webView.loadDataWithBaseURL("https://localhost/", fullDoc, "text/html", "UTF-8", null)
+                mainHandler.postDelayed({ snapBitmap() }, 2200L)
+                webView.loadDataWithBaseURL("file:///android_asset/", fullDoc, "text/html", "UTF-8", null)
             } catch (_: Exception) {
                 onReady(Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888))
             }
@@ -535,9 +699,11 @@ object HtmlWidgetRenderer {
         val h = src.height
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val pad = 4f
-        val rect = RectF(pad, pad, w - pad, h - pad)
-        val r = config.radius.toFloat() * 1.8f
+
+        // Edge-to-edge card with resolution-proportional corner radius (no awkward inset pad or 1.8x over-rounding)
+        val minDim = minOf(w, h).toFloat()
+        val rect = RectF(0f, 0f, w.toFloat(), h.toFloat())
+        val r = (config.radius.toFloat() * (minDim / 440f)).coerceIn(0f, minDim / 2f)
 
         val clipPath = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
         canvas.save()
@@ -566,19 +732,26 @@ object HtmlWidgetRenderer {
         canvas.drawBitmap(src, 0f, 0f, paint)
         canvas.restore()
 
+        val strokeScale = (minDim / 440f).coerceIn(0.8f, 2.2f)
+        val borderColor = when (config.stylePreset) {
+            "neon" -> Color.parseColor("#38BDF8")
+            "glass" -> Color.argb(120, 255, 255, 255)
+            "orb" -> Color.argb(110, 168, 85, 247)
+            else -> Color.argb(24, 255, 255, 255)
+        }
+        val strokeW = (if (config.stylePreset == "neon") 4f else 1.5f) * strokeScale
+        val inset = strokeW / 2f
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = if (config.stylePreset == "neon") 6f else 3f
-            color = when (config.stylePreset) {
-                "neon" -> Color.parseColor("#38BDF8")
-                "glass" -> Color.argb(140, 255, 255, 255)
-                "orb" -> Color.argb(110, 168, 85, 247)
-                else -> Color.TRANSPARENT
-            }
+            strokeWidth = strokeW
+            color = borderColor
         }
-        if (borderPaint.color != Color.TRANSPARENT) {
-            canvas.drawRoundRect(rect, r, r, borderPaint)
-        }
+        canvas.drawRoundRect(
+            RectF(inset, inset, w - inset, h - inset),
+            (r - inset).coerceAtLeast(0f),
+            (r - inset).coerceAtLeast(0f),
+            borderPaint
+        )
         return out
     }
 }
