@@ -213,7 +213,6 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        // Library Header Row (Title + Backup + Import)
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -319,6 +318,28 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
     }
 
+    private fun uploadJsonForShortKey(jsonPayload: String): String {
+        val bytes = jsonPayload.toByteArray(Charsets.UTF_8)
+        val url = URL("https://api.pastes.dev/post")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("User-Agent", "WidgetsAI-Android/1.0")
+            setFixedLengthStreamingMode(bytes.size)
+            connectTimeout = 10000
+            readTimeout = 10000
+            doOutput = true
+        }
+        conn.outputStream.use { it.write(bytes) }
+
+        val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+        val resp = stream?.bufferedReader()?.readText()?.trim() ?: ""
+        if (conn.responseCode !in 200..299 || resp.isBlank()) {
+            throw Exception("Server error (${conn.responseCode})")
+        }
+        return JSONObject(resp).getString("key").trim()
+    }
+
     private fun backupLibraryAsUid() {
         val library = WidgetPrefs.loadLibrary(this)
         if (library.isEmpty()) {
@@ -339,23 +360,7 @@ class MainActivity : AppCompatActivity() {
 
         thread {
             try {
-                val url = URL("https://paste.rs/")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("Content-Type", "text/plain; charset=utf-8")
-                    connectTimeout = 10000
-                    readTimeout = 10000
-                    doOutput = true
-                }
-                OutputStreamWriter(conn.outputStream).use { it.write(bundleJson) }
-
-                val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
-                val resp = stream.bufferedReader().readText().trim()
-                if (conn.responseCode !in 200..299 || resp.isBlank()) {
-                    throw Exception("Server error (${conn.responseCode})")
-                }
-
-                val shortCode = resp.substringAfterLast("/").trim()
+                val shortCode = uploadJsonForShortKey(bundleJson)
                 val backupUid = "LIB-$shortCode"
 
                 runOnUiThread {
@@ -389,23 +394,7 @@ class MainActivity : AppCompatActivity() {
 
         thread {
             try {
-                val url = URL("https://paste.rs/")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("Content-Type", "text/plain; charset=utf-8")
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    doOutput = true
-                }
-                OutputStreamWriter(conn.outputStream).use { it.write(payloadJson) }
-
-                val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
-                val resp = stream.bufferedReader().readText().trim()
-                if (conn.responseCode !in 200..299 || resp.isBlank()) {
-                    throw Exception("Server error (${conn.responseCode})")
-                }
-
-                val shortCode = resp.substringAfterLast("/").trim()
+                val shortCode = uploadJsonForShortKey(payloadJson)
                 val widgetUid = "WGT-$shortCode"
 
                 runOnUiThread {
@@ -485,9 +474,10 @@ class MainActivity : AppCompatActivity() {
 
         thread {
             try {
-                val url = URL("https://paste.rs/$cleanId")
+                val url = URL("https://api.pastes.dev/$cleanId")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
+                    setRequestProperty("User-Agent", "WidgetsAI-Android/1.0")
                     connectTimeout = 10000
                     readTimeout = 10000
                 }
@@ -635,7 +625,6 @@ class MainActivity : AppCompatActivity() {
         )
         wrapper.addView(activeWidgetPreview)
 
-        // Undo button (↶) top-left
         val btnUndo = makeActionBadge(
             symbol = "↶",
             bgColorHex = "#D918181B",
@@ -653,7 +642,6 @@ class MainActivity : AppCompatActivity() {
         btnUndoPreview = btnUndo
         wrapper.addView(btnUndo)
 
-        // AI Edit pill button (bottom-left)
         val btnAiEdit = TextView(this).apply {
             text = "✨ AI Edit"
             setTextColor(Color.WHITE)
@@ -680,7 +668,6 @@ class MainActivity : AppCompatActivity() {
         btnAiEditPreview = btnAiEdit
         wrapper.addView(btnAiEdit)
 
-        // Regenerate button (↻)
         val btnRegen = makeActionBadge(
             symbol = "↻",
             bgColorHex = "#D918181B",
@@ -697,7 +684,6 @@ class MainActivity : AppCompatActivity() {
         btnRegeneratePreview = btnRegen
         wrapper.addView(btnRegen)
 
-        // Add to Library button (+)
         val btnPlus = makeActionBadge(
             symbol = "+",
             bgColorHex = "#3B82F6",
@@ -906,7 +892,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // 2-Column Grid Layout
         for (i in library.indices step 2) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -963,7 +948,6 @@ class MainActivity : AppCompatActivity() {
         card.addView(img)
         HtmlWidgetRenderer.renderToBitmap(this, item) { bmp -> img.setImageBitmap(bmp) }
 
-        // Share UID button (bottom-left)
         val btnShare = makeActionBadge(
             symbol = "⤴",
             bgColorHex = "#CC2563EB",
@@ -979,7 +963,6 @@ class MainActivity : AppCompatActivity() {
         }
         card.addView(btnShare)
 
-        // Pin to Home Screen button (bottom-right)
         val btnPin = makeActionBadge(
             symbol = "+",
             bgColorHex = "#10B981",
@@ -995,7 +978,6 @@ class MainActivity : AppCompatActivity() {
         }
         card.addView(btnPin)
 
-        // Delete button (top-right)
         val btnDelete = makeActionBadge(
             symbol = "✕",
             bgColorHex = "#CC18181B",
