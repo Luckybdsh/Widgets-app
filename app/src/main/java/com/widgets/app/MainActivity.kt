@@ -123,7 +123,7 @@ class MainActivity : AppCompatActivity() {
         return if (start >= 0 && end > start) cleaned.substring(start, end + 1) else cleaned
     }
 
-            private fun callGeminiWithRetry(
+    private fun callGeminiWithRetry(
         apiKey: String,
         payload: JSONObject,
         expectArray: Boolean = false,
@@ -172,8 +172,6 @@ class MainActivity : AppCompatActivity() {
         }
         throw Exception(lastError)
     }
-
-
 
     private fun pushUndoState() {
         undoStack.addLast(activeConfig)
@@ -1202,7 +1200,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun bitmapToBase64(bitmap: Bitmap, maxDim: Int = 1024, quality: Int = 92): String {
+    private fun bitmapToBase64(bitmap: Bitmap, maxDim: Int = 768, quality: Int = 85): String {
         val scale = minOf(maxDim.toFloat() / bitmap.width, maxDim.toFloat() / bitmap.height, 1f)
         val resized = if (scale < 1f) {
             Bitmap.createScaledBitmap(
@@ -1220,93 +1218,6 @@ class MainActivity : AppCompatActivity() {
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
-    private fun uriToBase64(uri: Uri): String {
-        val input = contentResolver.openInputStream(uri) ?: throw Exception("Cannot read image")
-        val original = BitmapFactory.decodeStream(input) ?: throw Exception("Invalid image")
-        input.close()
-        val encoded = bitmapToBase64(original, maxDim = 1024, quality = 92)
-        original.recycle()
-        return encoded
-    }
-
-    private fun renderConfigSync(config: WidgetConfig): Bitmap? {
-        val latch = CountDownLatch(1)
-        var result: Bitmap? = null
-        HtmlWidgetRenderer.renderToBitmap(this, config) { bmp ->
-            result = bmp
-            latch.countDown()
-        }
-        latch.await(6, TimeUnit.SECONDS)
-        return result
-    }
-
-    private fun cloneWidgetFromPhoto(uri: Uri, isRegenerate: Boolean = false) {
-        val apiKey = BuildConfig.GEMINI_API_KEY.trim()
-        if (apiKey.isEmpty()) {
-            Toast.makeText(this, "API key missing in GitHub Secrets.", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        lastClonedUri = uri
-        lastSourceType = "clone"
-
-        btnClonePhoto.isEnabled = false
-        btnRegeneratePreview?.isEnabled = false
-        btnAiEditPreview?.isEnabled = false
-        btnClonePhoto.text = if (isRegenerate) "↻ Pass 1/2: Re-analyzing Photo..." else "📷 Pass 1/2: Cloning Photo..."
-
-        thread {
-            try {
-                val refBase64 = uriToBase64(uri)
-                val retryNote = if (isRegenerate) {
-                    "\nIMPORTANT RETRY: The previous attempt missed visual details. Match exact background colors/gradients, element positions, proportions, font sizes/weights, and icon geometry."
-                } else ""
-
-                val pass1Instruction = """
-                    You are a pixel-accurate UI/SVG reverse-engineer. Recreate the attached widget photo as faithfully as possible using self-contained HTML + CSS + inline SVG.
-                    Return ONLY raw JSON (no markdown) with these exact keys IN THIS ORDER:
-                    "designAnalysis": a concise breakdown of (1) exact background hex/gradient, (2) layout grid/flex structure and exact regions, (3) typography sizes/weights/colors, (4) every SVG icon, ring, bar, or shape and its exact color/stroke,
-                    "aspectRatio": "square" (600x600) if ~1:1, "tall" (500x700) if portrait, or "wide" (800x440) if landscape,
-                    "radius": integer 0-90 matching the widget corner roundness,
-                    "quickAction": "clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|"",
-                    "html": a single root <div style="width:100%;height:100%;..."> (no <html>, <head>, or <body> tags).
-
-                    STRICT ACCURACY RULES:
-                    1. Match exact colors, gradients, borders, subtle shadows, alignment, and relative proportions from the photo.
-                    2. Scale everything cleanly to the exact pixel canvas (600x600 square, 800x440 wide, 500x700 tall) so nothing clips or overlaps.
-                    3. Use live placeholders instead of hardcoded values:
-                       - Time & Alarm: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}, {{NEXT_ALARM}}
-                       - Date: {{DATE}}, {{DAY}}
-                       - Battery: {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}
-                       - Bluetooth: {{BT_NAME}}, {{BT_BATTERY}}
-                       - System: {{RAM_USED}}, {{RAM_TOTAL}}, {{RAM_PCT}}, {{STORAGE_FREE}}, {{STORAGE_TOTAL}}, {{STORAGE_PCT}}
-                       - Analog clock hands: rotate({{HOUR_DEG}}deg) and rotate({{MIN_DEG}}deg)
-                    4. Use crisp inline <svg> for icons, dials, gauges, and shapes. No external URLs or external fonts.$retryNote
-                """.trimIndent()
-
-                val pass1Parts = JSONArray()
-                    .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", refBase64)))
-                    .put(JSONObject().put("text", pass1Instruction))
-
-                val pass1Payload = JSONObject()
-                    .put("contents", JSONArray().put(JSONObject().put("parts", pass1Parts)))
-                    .put(
-                        "generationConfig",
-                        JSONObject()
-                            .put("temperature", if (isRegenerate) 0.25 else 0.1)
-                            .put("responseMimeType", "application/json")
-                    )
-
-                val pass1Raw = callGeminiWithRetry(apiKey, pass1Payload, expectArray = false)
-                val pass1Config = WidgetPrefs.fromJson(JSONObject(pass1Raw)).copy(id = UUID.randomUUID().toString())
-
-                // Pass 2: Render Pass 1 to bitmap and let Gemini visually compare & fix mismatches
-                var finalConfig = pass1Config
-                try {
-                    runOnUiThread {
-                        btnClonePhoto.text = "🔍 Pass 2/2: Auto-Refining Accuracy..."
-                    }
-                    val renderedBmp = renderConfigSync(pass1Config)
     private fun uriToBase64(uri: Uri): String {
         val input = contentResolver.openInputStream(uri) ?: throw Exception("Cannot read image")
         val original = BitmapFactory.decodeStream(input) ?: throw Exception("Invalid image")
@@ -1470,7 +1381,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
-
 
     private fun generate3DesignsWithAI() {
         val apiKey = BuildConfig.GEMINI_API_KEY.trim()
