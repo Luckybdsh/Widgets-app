@@ -24,7 +24,7 @@ object ExploreWidgets {
 
     private fun fetchRemoteCodes(): List<String> {
         val codes = mutableListOf<String>()
-        val url = URL("$REMOTE_CONFIG_URL?t=${System.currentTimeMillis() / 10000L}")
+        val url = URL("$REMOTE_CONFIG_URL?t=${System.currentTimeMillis()}")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             setRequestProperty("User-Agent", "WidgetsAI-Android/1.0")
