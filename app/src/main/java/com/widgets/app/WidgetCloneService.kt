@@ -121,8 +121,9 @@ class WidgetCloneService : Service() {
                    - Bluetooth: {{BT_NAME}}, {{BT_BATTERY}}
                    - System: {{RAM_USED}}, {{RAM_TOTAL}}, {{RAM_PCT}}, {{STORAGE_FREE}}, {{STORAGE_TOTAL}}, {{STORAGE_PCT}}
                    - Analog clock hands: rotate({{HOUR_DEG}}deg) and rotate({{MIN_DEG}}deg)
-                4. LAYOUT SAFETY: Always use CSS Flexbox/Grid. NEVER put {{HOUR}} or {{MINUTE}} into a single-digit slot (use {{H1}}, {{H2}}, {{M1}}, {{M2}} instead). Never use large negative margins that make digits unreadable or collide; if the photo has subtle overlapping digits, use at most -10px to -18px margin with `mix-blend-mode: screen` or semi-transparent colors.
-                5. Use crisp inline <svg> for icons, dials, gauges, and shapes. No external URLs or external fonts.$retryNote
+               4. LAYOUT SAFETY: Always use normal CSS Flexbox (`display: flex; align-items: center; justify-content: center;`). NEVER use `position: absolute`, `transform: translateX(...)`, or negative `letter-spacing` to position clock digits—digits MUST stay clearly readable and never crash into each other. For overlapping-style clocks, use `margin-left: -12px` MAXIMUM (never more than -12px) and keep the colon dots sized proportionally to the photo.
+
+               5. Use crisp inline <svg> for icons, dials, gauges, and shapes. No external URLs or external fonts.$retryNote
  
                 
             """.trimIndent()
@@ -177,6 +178,8 @@ class WidgetCloneService : Service() {
                         6. "html": completely rewritten/fixed single root <div style="width:100%;height:100%;..."> that resolves EVERY SINGLE item listed in "visualDiff".
 
                         Do NOT return the same HTML unchanged. Keep all live placeholders intact. No external URLs or fonts.
+                                        Check if any text or clock digits are colliding or unreadable—if so, remove negative letter-spacing/absolute positioning and separate them cleanly with Flexbox.
+
                     """.trimIndent()
 
                     val pass2Parts = JSONArray()
