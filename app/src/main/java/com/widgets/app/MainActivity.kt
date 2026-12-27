@@ -853,99 +853,109 @@ class MainActivity : AppCompatActivity() {
         return scroll
     }
 
-    private fun populateExploreTemplates() {
+        private fun populateExploreTemplates(forceRefresh: Boolean = false) {
         exploreContainer.removeAllViews()
-        val templates = listOf(
-            WidgetConfig(
-                aspectRatio = "wide",
-                radius = 48,
-                quickAction = "clock",
-                hotspots = listOf(
-                    Hotspot("clock", 0, 0, 62, 100),
-                    Hotspot("weather", 62, 0, 38, 50),
-                    Hotspot("battery", 62, 50, 38, 50)
-                ),
-                html = """
-                    <div style="width:100%;height:100%;background:linear-gradient(135deg,#0f172a,#1e1b4b);padding:34px;display:flex;align-items:center;justify-content:space-between;color:#fff;font-family:sans-serif;">
-                      <div style="display:flex;flex-direction:column;justify-content:center;">
-                        <div style="font-size:112px;font-weight:800;letter-spacing:-4px;line-height:1;">{{TIME}}</div>
-                        <div style="margin-top:12px;font-size:26px;color:#94a3b8;font-weight:600;">{{DAY}}, {{DATE}}</div>
-                      </div>
-                      <div style="display:flex;flex-direction:column;gap:16px;width:250px;">
-                        <div style="background:rgba(255,255,255,0.08);border-radius:24px;padding:18px 22px;display:flex;align-items:center;justify-content:space-between;">
-                          <span style="font-size:32px;">🌤</span>
-                          <div style="text-align:right;"><div style="font-size:30px;font-weight:700;">24°C</div><div style="font-size:18px;color:#94a3b8;">Weather</div></div>
-                        </div>
-                        <div style="background:rgba(16,185,129,0.16);border-radius:24px;padding:18px 22px;display:flex;align-items:center;justify-content:space-between;">
-                          <span style="font-size:28px;">⚡</span>
-                          <div style="text-align:right;"><div style="font-size:30px;font-weight:700;color:#34d399;">{{BATTERY}}%</div><div style="font-size:18px;color:#a7f3d0;">{{BATTERY_STATUS}}</div></div>
-                        </div>
-                      </div>
-                    </div>
-                """.trimIndent()
-            ),
-            WidgetConfig(
-                aspectRatio = "square",
-                radius = 60,
-                quickAction = "clock",
-                hotspots = listOf(
-                    Hotspot("battery", 0, 0, 50, 28),
-                    Hotspot("settings", 50, 0, 50, 28),
-                    Hotspot("clock", 0, 28, 100, 44),
-                    Hotspot("calendar", 0, 72, 100, 28)
-                ),
-                html = """
-                    <div style="width:100%;height:100%;background:radial-gradient(circle at 50% 85%,#7c2d12 0%,#141218 65%);padding:36px;display:flex;flex-direction:column;justify-content:space-between;color:#fff;font-family:sans-serif;">
-                      <div style="display:flex;justify-content:space-between;align-items:center;">
-                        <div style="background:rgba(34,197,94,0.18);border:2px solid #22c55e;border-radius:99px;padding:10px 20px;font-size:24px;font-weight:700;color:#4ade80;">⚡ {{BATTERY}}%</div>
-                        <div style="background:rgba(56,189,248,0.18);border:2px solid #38bdf8;border-radius:99px;padding:10px 20px;font-size:24px;font-weight:700;color:#7dd3fc;">RAM {{RAM_PCT}}%</div>
-                      </div>
-                      <div style="text-align:center;">
-                        <div style="font-size:138px;font-weight:800;letter-spacing:-5px;line-height:1;">{{TIME}}</div>
-                      </div>
-                      <div style="display:flex;justify-content:space-between;align-items:center;background:rgba(255,255,255,0.08);border-radius:24px;padding:18px 24px;">
-                        <div style="font-size:24px;font-weight:700;">📅 {{DATE}}</div>
-                        <div style="font-size:22px;color:#fdba74;font-weight:600;">⏰ {{NEXT_ALARM}}</div>
-                      </div>
-                    </div>
-                """.trimIndent()
-            )
-        )
 
-        for (tpl in templates) {
-            val card = FrameLayout(this).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(190)
-                ).apply { setMargins(0, 0, 0, dp(14)) }
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(20).toFloat()
-                    setColor(Color.parseColor("#131421"))
-                    setStroke(dp(1), Color.parseColor("#26283D"))
+        val loadingTv = TextView(this).apply {
+            text = "⏳ Loading Explore widgets..."
+            setTextColor(Color.parseColor("#8E90A6"))
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(40), dp(16), dp(24))
+        }
+        exploreContainer.addView(loadingTv)
+
+        ExploreWidgets.fetchAll(forceRefresh) { templates ->
+            runOnUiThread {
+                exploreContainer.removeAllViews()
+
+                if (templates.isEmpty()) {
+                    val emptyTv = TextView(this).apply {
+                        text = "No Explore widgets loaded.\nAdd WGT- or LIB- codes in ExploreWidgets.kt, or tap below to retry."
+                        setTextColor(Color.parseColor("#8E90A6"))
+                        textSize = 13f
+                        gravity = Gravity.CENTER
+                        setPadding(dp(16), dp(40), dp(16), dp(16))
+                    }
+                    val retryBtn = TextView(this).apply {
+                        text = "↻ Retry"
+                        setTextColor(Color.WHITE)
+                        textSize = 13f
+                        setTypeface(null, Typeface.BOLD)
+                        gravity = Gravity.CENTER
+                        setPadding(dp(18), dp(10), dp(18), dp(10))
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = dp(14).toFloat()
+                            setColor(Color.parseColor("#2563EB"))
+                        }
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { gravity = Gravity.CENTER_HORIZONTAL }
+                        setOnClickListener { populateExploreTemplates(forceRefresh = true) }
+                    }
+                    exploreContainer.addView(emptyTv)
+                    exploreContainer.addView(retryBtn)
+                    return@runOnUiThread
                 }
-                setPadding(dp(10), dp(10), dp(10), dp(10))
-                setOnClickListener {
-                    pushUndoState()
-                    activeConfig = tpl.copy(id = UUID.randomUUID().toString())
-                    updateSizeSelectorUI()
-                    updateActivePreview()
-                    selectTab(0)
-                    Toast.makeText(this@MainActivity, "Template loaded into Studio!", Toast.LENGTH_SHORT).show()
+
+                for (tpl in templates) {
+                    val card = FrameLayout(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            dp(190)
+                        ).apply { setMargins(0, 0, 0, dp(14)) }
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = dp(20).toFloat()
+                            setColor(Color.parseColor("#131421"))
+                            setStroke(dp(1), Color.parseColor("#26283D"))
+                        }
+                        setPadding(dp(10), dp(10), dp(10), dp(10))
+                        setOnClickListener {
+                            pushUndoState()
+                            activeConfig = tpl.copy(id = UUID.randomUUID().toString())
+                            updateSizeSelectorUI()
+                            updateActivePreview()
+                            selectTab(0)
+                            Toast.makeText(this@MainActivity, "Loaded into Studio!", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+
+                    val img = ImageView(this).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        layoutParams = FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT
+                        )
+                    }
+                    card.addView(img)
+                    HtmlWidgetRenderer.renderToBitmap(this, tpl) { bmp -> img.setImageBitmap(bmp) }
+
+                    val btnPin = makeActionBadge(
+                        symbol = "+",
+                        bgColorHex = "#10B981",
+                        textColorHex = "#FFFFFF",
+                        strokeColorHex = "#55FFFFFF",
+                        sizeDp = 34,
+                        textSp = 18f
+                    ).apply {
+                        val lp = FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END)
+                        lp.setMargins(0, 0, dp(6), dp(6))
+                        layoutParams = lp
+                        setOnClickListener {
+                            pinWidgetToHomeScreen(tpl.copy(id = UUID.randomUUID().toString()))
+                        }
+                    }
+                    card.addView(btnPin)
+
+                    exploreContainer.addView(card)
                 }
             }
-            val img = ImageView(this).apply {
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-            }
-            card.addView(img)
-            HtmlWidgetRenderer.renderToBitmap(this, tpl) { bmp -> img.setImageBitmap(bmp) }
-            exploreContainer.addView(card)
         }
     }
+
 
     private fun buildSettingsTabView(): ScrollView {
         val scroll = ScrollView(this).apply {
