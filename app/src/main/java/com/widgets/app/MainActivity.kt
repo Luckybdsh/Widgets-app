@@ -63,9 +63,7 @@ class MainActivity : AppCompatActivity() {
     private var btnRegeneratePreview: TextView? = null
     private var btnAiEditPreview: TextView? = null
     private var btnUndoPreview: TextView? = null
-    private var btnZonesPreview: TextView? = null
 
-    // Preview loading animation & countdown views
     private var previewLoadingOverlay: LinearLayout? = null
     private var tvLoadingBadge: TextView? = null
     private var tvLoadingTitle: TextView? = null
@@ -78,7 +76,7 @@ class MainActivity : AppCompatActivity() {
     private val undoStack = ArrayDeque<WidgetConfig>()
     private var lastClonedUri: Uri? = null
     private var lastGeneratedPrompt: String = ""
-    private var lastSourceType: String = "" // "clone" or "prompt"
+    private var lastSourceType: String = ""
 
     private val pickImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) cloneWidgetFromPhoto(uri, isRegenerate = false)
@@ -481,91 +479,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
     }
 
-    private fun openTapZonesDialog() {
-        val actionLabels = arrayOf(
-            "Auto (Default)", "Clock / Alarms", "Weather", "Battery",
-            "Calendar", "Bluetooth", "Wi-Fi", "Music",
-            "Flashlight (Toggle)", "Sound / Vibrate (Toggle)", "Settings"
-        )
-        val actionValues = arrayOf(
-            "", "clock", "weather", "battery",
-            "calendar", "bluetooth", "wifi", "music",
-            "torch", "sound", "settings"
-        )
-
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(14), dp(20), dp(8))
-        }
-
-        val hint = TextView(this).apply {
-            text = "Assign a different app or toggle to each corner of this widget:"
-            setTextColor(Color.parseColor("#9CA3AF"))
-            textSize = 12f
-            setPadding(0, 0, 0, dp(12))
-        }
-        container.addView(hint)
-
-        val zoneMeta = listOf(
-            "tl" to "↖ Top-Left Tap",
-            "tr" to "↗ Top-Right Tap",
-            "bl" to "↙ Bottom-Left Tap",
-            "br" to "↘ Bottom-Right Tap"
-        )
-
-        val spinners = mutableMapOf<String, Spinner>()
-        for ((key, label) in zoneMeta) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 0, dp(10)) }
-            }
-
-            val tv = TextView(this).apply {
-                text = label
-                setTextColor(Color.WHITE)
-                textSize = 13f
-                setTypeface(null, Typeface.BOLD)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-
-            val spinner = Spinner(this).apply {
-                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, actionLabels)
-                val current = activeConfig.tapZones[key] ?: ""
-                val idx = actionValues.indexOf(current).coerceAtLeast(0)
-                setSelection(idx)
-                layoutParams = LinearLayout.LayoutParams(dp(165), LinearLayout.LayoutParams.WRAP_CONTENT)
-            }
-
-            spinners[key] = spinner
-            row.addView(tv)
-            row.addView(spinner)
-            container.addView(row)
-        }
-
-        AlertDialog.Builder(this)
-            .setTitle("🎯 Multi-Tasker Tap Zones")
-            .setView(container)
-            .setPositiveButton("Save Zones") { _, _ ->
-                val updatedZones = mutableMapOf<String, String>()
-                for ((key, spinner) in spinners) {
-                    val chosen = actionValues[spinner.selectedItemPosition]
-                    if (chosen.isNotBlank()) updatedZones[key] = chosen
-                }
-                pushUndoState()
-                activeConfig = activeConfig.copy(tapZones = updatedZones)
-                WidgetPrefs.save(this, activeConfig)
-                val synced = syncMatchingHomeScreenWidgets(activeConfig)
-                val msg = if (synced > 0) "Tap zones saved & synced to Home Screen!" else "Tap zones saved!"
-                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
     private fun uploadJsonForShortKey(jsonPayload: String): String {
         val bytes = jsonPayload.toByteArray(Charsets.UTF_8)
         val url = URL("https://api.pastes.dev/post")
@@ -890,33 +803,6 @@ class MainActivity : AppCompatActivity() {
         btnUndoPreview = btnUndo
         wrapper.addView(btnUndo)
 
-        // Multi-Tasker Tap Zones Button
-        val btnZones = TextView(this).apply {
-            text = "🎯 Zones"
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(18).toFloat()
-                setColor(Color.parseColor("#E60F172A"))
-                setStroke(dp(1), Color.parseColor("#6638BDF8"))
-            }
-            elevation = dp(8).toFloat()
-            val lp = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                dp(34),
-                Gravity.TOP or Gravity.END
-            )
-            lp.setMargins(0, dp(8), dp(8), 0)
-            layoutParams = lp
-            setOnClickListener { openTapZonesDialog() }
-        }
-        btnZonesPreview = btnZones
-        wrapper.addView(btnZones)
-
         val btnAiEdit = TextView(this).apply {
             text = "✨ AI Edit"
             setTextColor(Color.WHITE)
@@ -979,7 +865,6 @@ class MainActivity : AppCompatActivity() {
         }
         wrapper.addView(btnPlus)
 
-        // Animated loading overlay directly on the widget preview section
         val loadingOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -1116,7 +1001,7 @@ class MainActivity : AppCompatActivity() {
         btnAiEditPreview?.text = "✨ Editing..."
         btnGenerate.isEnabled = false
         btnClonePhoto.isEnabled = false
-        showPreviewLoading("✨ Applying AI Edit", "Updating your widget layout...", 18)
+        showPreviewLoading("✨ Applying AI Edit", "Updating layout & feature tap areas...", 18)
 
         val currentSnapshot = activeConfig
 
@@ -1130,7 +1015,7 @@ class MainActivity : AppCompatActivity() {
                     aspectRatio: "${currentSnapshot.aspectRatio}"
                     radius: ${currentSnapshot.radius}
                     quickAction: "${currentSnapshot.quickAction}"
-                    tapZones: ${WidgetPrefs.toJson(currentSnapshot).optJSONObject("tapZones")}
+                    hotspots: ${WidgetPrefs.toJson(currentSnapshot).optJSONArray("hotspots")}
                     html:
                     ${currentSnapshot.html}
 
@@ -1140,8 +1025,8 @@ class MainActivity : AppCompatActivity() {
                     Return ONLY a raw JSON object (no markdown) with these exact keys:
                     "aspectRatio": "wide" (800px x 440px), "square" (600px x 600px), or "tall" (500px x 700px),
                     "radius": integer 0-90,
-                    "quickAction": "clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|"",
-                    "tapZones": {"tl": action, "tr": action, "bl": action, "br": action} mapping each corner to the widget section placed in that corner,
+                    "quickAction": default fallback action ("clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|""),
+                    "hotspots": array of {"action": string, "x": 0-100, "y": 0-100, "w": 1-100, "h": 1-100} giving the exact percentage bounding box of each interactive feature area in the widget (e.g. clock area, weather area, battery area, calendar area),
                     "html": the updated single root <div style="width:100%;height:100%;..."> (no <html>/<head>/<body> tags).
 
                     RULES:
@@ -1493,7 +1378,7 @@ class MainActivity : AppCompatActivity() {
                     pushUndoState()
                     activeConfig = option
                     updateActivePreview()
-                    Toast.makeText(this@MainActivity, "Selected! Tap 🎯 Zones or + to save.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Selected! Tap + to save to Library.", Toast.LENGTH_SHORT).show()
                 }
             }
             galleryContainer.addView(img)
@@ -1555,7 +1440,7 @@ class MainActivity : AppCompatActivity() {
         btnClonePhoto.text = "⏳ Cloning (Step 1/2)..."
         showPreviewLoading(
             title = if (isRegenerate) "↻ Step 1/2: Re-analyzing Photo" else "📷 Step 1/2: Building Base Widget",
-            subtitle = "Reading colors, typography & layout...",
+            subtitle = "Reading colors, layout & feature areas...",
             estimatedSeconds = 25
         )
 
@@ -1571,8 +1456,8 @@ class MainActivity : AppCompatActivity() {
                     Return ONLY raw JSON (no markdown) with these exact keys:
                     "aspectRatio": "square" (600x600) if ~1:1, "tall" (500x700) if portrait, or "wide" (800x440) if landscape,
                     "radius": integer 0-90 matching the widget corner roundness,
-                    "quickAction": "clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|"",
-                    "tapZones": {"tl": action, "tr": action, "bl": action, "br": action} — map each of the 4 quadrants (top-left, top-right, bottom-left, bottom-right) to the matching app/toggle ("clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|"") based on what is shown in that corner,
+                    "quickAction": default fallback action ("clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|""),
+                    "hotspots": array of {"action": string, "x": 0-100, "y": 0-100, "w": 1-100, "h": 1-100} giving the exact percentage bounding box of each distinct feature area in the widget (e.g. if clock is on the left 60% and weather is on top-right 40%x50%, return [{"action":"clock","x":0,"y":0,"w":60,"h":100},{"action":"weather","x":60,"y":0,"w":40,"h":50}]),
                     "html": a single root <div style="width:100%;height:100%;..."> (no <html>, <head>, or <body> tags).
 
                     STRICT ACCURACY RULES:
@@ -1617,7 +1502,7 @@ class MainActivity : AppCompatActivity() {
                     btnClonePhoto.text = "🔍 Deep Polishing (Step 2/2)..."
                     updatePreviewLoading(
                         title = "🔍 Step 2/2: Deep Visual Polish",
-                        subtitle = "Comparing preview vs reference photo & fixing mismatches...",
+                        subtitle = "Comparing preview vs reference photo & refining feature areas...",
                         estimatedSeconds = 25
                     )
                 }
@@ -1638,7 +1523,7 @@ class MainActivity : AppCompatActivity() {
                             aspectRatio: "${pass1Config.aspectRatio}"
                             radius: ${pass1Config.radius}
                             quickAction: "${pass1Config.quickAction}"
-                            tapZones: ${WidgetPrefs.toJson(pass1Config).optJSONObject("tapZones")}
+                            hotspots: ${WidgetPrefs.toJson(pass1Config).optJSONArray("hotspots")}
                             html:
                             ${pass1Config.html}
 
@@ -1646,8 +1531,8 @@ class MainActivity : AppCompatActivity() {
                             1. "visualDiff": an array of 4 to 6 specific visual differences where IMAGE 2 fails to match IMAGE 1.
                             2. "aspectRatio": corrected "square" | "tall" | "wide"
                             3. "radius": corrected integer 0-90
-                            4. "quickAction": corrected action string
-                            5. "tapZones": {"tl": action, "tr": action, "bl": action, "br": action}
+                            4. "quickAction": corrected fallback action string
+                            5. "hotspots": array of {"action": string, "x": 0-100, "y": 0-100, "w": 1-100, "h": 1-100} matching the exact percentage area of every feature in the fixed widget
                             6. "html": completely rewritten/fixed single root <div style="width:100%;height:100%;..."> that resolves EVERY SINGLE item listed in "visualDiff".
 
                             Do NOT return the same HTML unchanged. Keep all live placeholders intact. No external URLs or fonts.
@@ -1690,7 +1575,7 @@ class MainActivity : AppCompatActivity() {
                     btnRegeneratePreview?.isEnabled = true
                     btnAiEditPreview?.isEnabled = true
                     btnClonePhoto.text = "📷 Clone Widget from Photo"
-                    Toast.makeText(this, "Cloned & polished! Tap 🎯 Zones to check tap actions.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Cloned & polished! Feature tap areas auto-mapped.", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -1727,7 +1612,7 @@ class MainActivity : AppCompatActivity() {
         btnGenerate.text = "✨ Designing 3 Options..."
         showPreviewLoading(
             title = "✨ Designing 3 Widgets",
-            subtitle = "Crafting multi-tasker layouts from your prompt...",
+            subtitle = "Crafting layouts & auto-mapping feature tap areas...",
             estimatedSeconds = 20
         )
 
@@ -1738,8 +1623,8 @@ class MainActivity : AppCompatActivity() {
                     Return ONLY a raw JSON ARRAY of 3 objects (no markdown). Each object must have:
                     "aspectRatio": "wide" (800px x 440px), "square" (600px x 600px), or "tall" (500px x 700px),
                     "radius": integer 30-75,
-                    "quickAction": choose the best default tap redirect ("clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|""),
-                    "tapZones": {"tl": action, "tr": action, "bl": action, "br": action} — for multi-tasker widgets, place each feature cleanly in a quadrant (e.g. clock in top-left, weather in top-right, battery in bottom-left, calendar/music in bottom-right) and assign its exact action to that quadrant,
+                    "quickAction": default fallback action ("clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|""),
+                    "hotspots": array of {"action": string, "x": 0-100, "y": 0-100, "w": 1-100, "h": 1-100} giving the exact percentage bounding box of every interactive feature area in your layout (do NOT force equal quarters—match the real size and position of each feature),
                     "html": a single root <div style="width:100%;height:100%;..."> (no <html>/<head>/<body> tags) using live placeholders:
                       {{TIME}}, {{TIME_24}}, {{DATE}}, {{DAY}}, {{NEXT_ALARM}}, {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}, {{BT_NAME}}, {{BT_BATTERY}}, {{RAM_USED}}, {{RAM_TOTAL}}, {{RAM_PCT}}, {{STORAGE_FREE}}, {{STORAGE_TOTAL}}, {{STORAGE_PCT}}, {{HOUR_DEG}}, {{MIN_DEG}}.
                     No external images or fonts. Keep comfortable padding so nothing clips or overlaps.
