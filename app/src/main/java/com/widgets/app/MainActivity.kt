@@ -35,6 +35,8 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
@@ -109,8 +111,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun callGeminiWithRetry(apiKey: String, payload: JSONObject): String {
-        val models = listOf("gemini-3.5-flash-lite", "gemini-2.5-flash")
+    private fun extractCleanJson(raw: String, expectArray: Boolean = false): String {
+        val cleaned = raw
+            .replace("```json", "", ignoreCase = true)
+            .replace("```", "")
+            .trim()
+        val openChar = if (expectArray) '[' else '{'
+        val closeChar = if (expectArray) ']' else '}'
+        val start = cleaned.indexOf(openChar)
+        val end = cleaned.lastIndexOf(closeChar)
+        return if (start >= 0 && end > start) cleaned.substring(start, end + 1) else cleaned
+    }
+
+    private fun callGeminiWithRetry(apiKey: String, payload: JSONObject, expectArray: Boolean = false): String {
+        val models = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite")
         var lastError = "Unknown error"
 
         for (model in models) {
@@ -119,8 +133,8 @@ class MainActivity : AppCompatActivity() {
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")
-                    connectTimeout = 15000
-                    readTimeout = 30000
+                    connectTimeout = 20000
+                    readTimeout = 60000
                     doOutput = true
                 }
 
@@ -130,11 +144,11 @@ class MainActivity : AppCompatActivity() {
                 val responseText = stream?.bufferedReader()?.readText() ?: ""
 
                 if (code in 200..299) {
-                    return JSONObject(responseText)
+                    val raw = JSONObject(responseText)
                         .getJSONArray("candidates").getJSONObject(0)
                         .getJSONObject("content").getJSONArray("parts")
                         .getJSONObject(0).getString("text")
-                        .replace("```json", "").replace("```", "").trim()
+                    return extractCleanJson(raw, expectArray)
                 }
 
                 lastError = "HTTP $code: $responseText"
@@ -834,7 +848,7 @@ class MainActivity : AppCompatActivity() {
                             .put("responseMimeType", "application/json")
                     )
 
-                val rawText = callGeminiWithRetry(apiKey, payload)
+                val rawText = callGeminiWithRetry(apiKey, payload, expectArray = false)
                 val edited = WidgetPrefs.fromJson(JSONObject(rawText)).copy(
                     id = currentSnapshot.id,
                     stylePreset = currentSnapshot.stylePreset,
@@ -1175,23 +1189,42 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun bitmapToBase64(bitmap: Bitmap, maxDim: Int = 1024, quality: Int = 92): String {
+        val scale = minOf(maxDim.toFloat() / bitmap.width, maxDim.toFloat() / bitmap.height, 1f)
+        val resized = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).toInt().coerceAtLeast(1),
+                (bitmap.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            bitmap
+        }
+        val out = ByteArrayOutputStream()
+        resized.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        if (resized !== bitmap) resized.recycle()
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+
     private fun uriToBase64(uri: Uri): String {
         val input = contentResolver.openInputStream(uri) ?: throw Exception("Cannot read image")
-        val original = BitmapFactory.decodeStream(input)
+        val original = BitmapFactory.decodeStream(input) ?: throw Exception("Invalid image")
         input.close()
+        val encoded = bitmapToBase64(original, maxDim = 1024, quality = 92)
+        original.recycle()
+        return encoded
+    }
 
-        val maxDim = 800
-        val scale = minOf(maxDim.toFloat() / original.width, maxDim.toFloat() / original.height, 1f)
-        val resized = Bitmap.createScaledBitmap(
-            original,
-            (original.width * scale).toInt().coerceAtLeast(1),
-            (original.height * scale).toInt().coerceAtLeast(1),
-            true
-        )
-
-        val out = ByteArrayOutputStream()
-        resized.compress(Bitmap.CompressFormat.JPEG, 88, out)
-        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    private fun renderConfigSync(config: WidgetConfig): Bitmap? {
+        val latch = CountDownLatch(1)
+        var result: Bitmap? = null
+        HtmlWidgetRenderer.renderToBitmap(this, config) { bmp ->
+            result = bmp
+            latch.countDown()
+        }
+        latch.await(6, TimeUnit.SECONDS)
+        return result
     }
 
     private fun cloneWidgetFromPhoto(uri: Uri, isRegenerate: Boolean = false) {
@@ -1207,61 +1240,119 @@ class MainActivity : AppCompatActivity() {
         btnClonePhoto.isEnabled = false
         btnRegeneratePreview?.isEnabled = false
         btnAiEditPreview?.isEnabled = false
-        btnClonePhoto.text = if (isRegenerate) "↻ Regenerating Cleaner Clone..." else "📷 Cloning with HTML/SVG Engine..."
+        btnClonePhoto.text = if (isRegenerate) "↻ Pass 1/2: Re-analyzing Photo..." else "📷 Pass 1/2: Cloning Photo..."
 
         thread {
             try {
-                val base64Image = uriToBase64(uri)
+                val refBase64 = uriToBase64(uri)
                 val retryNote = if (isRegenerate) {
-                    "\nIMPORTANT RETRY: The previous attempt had layout or visual flaws. Pay extra attention to exact proportions, alignment, clean spacing, and zero overlapping elements."
+                    "\nIMPORTANT RETRY: The previous attempt missed visual details. Match exact background colors/gradients, element positions, proportions, font sizes/weights, and icon geometry."
                 } else ""
 
-                val instruction = """
-                    You are an elite UI/SVG engineer. Recreate this widget photo accurately using self-contained HTML + CSS + inline SVG.
-                    Return ONLY raw JSON (no markdown) with these exact keys:
-                    "aspectRatio": "square" (exact 600px x 600px) if 1:1, "tall" (500px x 700px) if portrait, or "wide" (800px x 440px) if landscape,
-                    "radius": integer 0-90 (use 55-75 for iOS rounded squares),
-                    "quickAction": choose the best tap redirect for this widget: "clock", "weather", "battery", "bluetooth", "calendar", "music", "wifi", "torch", "sound", "settings", or "",
-                    "html": a single root <div style="width:100%;height:100%;..."> containing the widget UI (do NOT include <html>, <head>, or <body> tags).
+                val pass1Instruction = """
+                    You are a pixel-accurate UI/SVG reverse-engineer. Recreate the attached widget photo as faithfully as possible using self-contained HTML + CSS + inline SVG.
+                    Return ONLY raw JSON (no markdown) with these exact keys IN THIS ORDER:
+                    "designAnalysis": a concise breakdown of (1) exact background hex/gradient, (2) layout grid/flex structure and exact regions, (3) typography sizes/weights/colors, (4) every SVG icon, ring, bar, or shape and its exact color/stroke,
+                    "aspectRatio": "square" (600x600) if ~1:1, "tall" (500x700) if portrait, or "wide" (800x440) if landscape,
+                    "radius": integer 0-90 matching the widget corner roundness,
+                    "quickAction": "clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|"",
+                    "html": a single root <div style="width:100%;height:100%;..."> (no <html>, <head>, or <body> tags).
 
-                    STRICT RULES:
-                    1. Scale everything cleanly to the exact pixel box (600x600 for square, 800x440 for wide, 500x700 for tall) with comfortable padding (e.g. 36px) so nothing clips or overlaps.
-                    2. ALWAYS use live placeholders instead of hardcoded numbers from the screenshot:
+                    STRICT ACCURACY RULES:
+                    1. Match exact colors, gradients, borders, subtle shadows, alignment, and relative proportions from the photo.
+                    2. Scale everything cleanly to the exact pixel canvas (600x600 square, 800x440 wide, 500x700 tall) so nothing clips or overlaps.
+                    3. Use live placeholders instead of hardcoded values:
                        - Time & Alarm: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}, {{NEXT_ALARM}}
                        - Date: {{DATE}}, {{DAY}}
-                       - Battery: {{BATTERY}} (number only, e.g. 52), {{BATTERY_STATUS}}, {{CHARGE_ETA}}
+                       - Battery: {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}
                        - Bluetooth: {{BT_NAME}}, {{BT_BATTERY}}
                        - System: {{RAM_USED}}, {{RAM_TOTAL}}, {{RAM_PCT}}, {{STORAGE_FREE}}, {{STORAGE_TOTAL}}, {{STORAGE_PCT}}
                        - Analog clock hands: rotate({{HOUR_DEG}}deg) and rotate({{MIN_DEG}}deg)
-                    3. Use inline <svg> for icons, rings, and liquid fills. No external URLs or external fonts.$retryNote
+                    4. Use crisp inline <svg> for icons, dials, gauges, and shapes. No external URLs or external fonts.$retryNote
                 """.trimIndent()
 
-                val parts = JSONArray()
-                    .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", base64Image)))
-                    .put(JSONObject().put("text", instruction))
+                val pass1Parts = JSONArray()
+                    .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", refBase64)))
+                    .put(JSONObject().put("text", pass1Instruction))
 
-                val payload = JSONObject()
-                    .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+                val pass1Payload = JSONObject()
+                    .put("contents", JSONArray().put(JSONObject().put("parts", pass1Parts)))
                     .put(
                         "generationConfig",
                         JSONObject()
-                            .put("temperature", if (isRegenerate) 0.35 else 0.1)
+                            .put("temperature", if (isRegenerate) 0.25 else 0.1)
                             .put("responseMimeType", "application/json")
                     )
 
-                val rawText = callGeminiWithRetry(apiKey, payload)
-                val cloned = WidgetPrefs.fromJson(JSONObject(rawText)).copy(id = UUID.randomUUID().toString())
+                val pass1Raw = callGeminiWithRetry(apiKey, pass1Payload, expectArray = false)
+                val pass1Config = WidgetPrefs.fromJson(JSONObject(pass1Raw)).copy(id = UUID.randomUUID().toString())
+
+                // Pass 2: Render Pass 1 to bitmap and let Gemini visually compare & fix mismatches
+                var finalConfig = pass1Config
+                try {
+                    runOnUiThread {
+                        btnClonePhoto.text = "🔍 Pass 2/2: Auto-Refining Accuracy..."
+                    }
+                    val renderedBmp = renderConfigSync(pass1Config)
+                    if (renderedBmp != null) {
+                        val renderedBase64 = bitmapToBase64(renderedBmp, maxDim = 800, quality = 90)
+                        renderedBmp.recycle()
+
+                        val pass2Instruction = """
+                            You are performing a visual QA refinement pass.
+                            IMAGE 1 is the target reference widget photo.
+                            IMAGE 2 is the current rendered preview of your HTML/SVG below.
+
+                            CURRENT CONFIG:
+                            aspectRatio: "${pass1Config.aspectRatio}"
+                            radius: ${pass1Config.radius}
+                            quickAction: "${pass1Config.quickAction}"
+                            html:
+                            ${pass1Config.html}
+
+                            Compare IMAGE 2 against IMAGE 1 carefully. Fix EVERY visual discrepancy:
+                            - Background color/gradient mismatch
+                            - Wrong font size, weight, spacing, or text alignment
+                            - Missing, distorted, or poorly positioned SVG icons/rings/hands
+                            - Clipped edges, wrong padding, or wrong aspectRatio/radius
+
+                            Return ONLY raw JSON (no markdown) with keys:
+                            "aspectRatio", "radius", "quickAction", "html".
+                            Keep all live placeholders ({{TIME}}, {{DATE}}, {{BATTERY}}, {{HOUR_DEG}}, {{MIN_DEG}}, etc.) intact. No external URLs or fonts.
+                        """.trimIndent()
+
+                        val pass2Parts = JSONArray()
+                            .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", refBase64)))
+                            .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", renderedBase64)))
+                            .put(JSONObject().put("text", pass2Instruction))
+
+                        val pass2Payload = JSONObject()
+                            .put("contents", JSONArray().put(JSONObject().put("parts", pass2Parts)))
+                            .put(
+                                "generationConfig",
+                                JSONObject()
+                                    .put("temperature", 0.1)
+                                    .put("responseMimeType", "application/json")
+                            )
+
+                        val pass2Raw = callGeminiWithRetry(apiKey, pass2Payload, expectArray = false)
+                        finalConfig = WidgetPrefs.fromJson(JSONObject(pass2Raw)).copy(id = pass1Config.id)
+                    }
+                } catch (_: Exception) {
+                    // Gracefully keep Pass 1 result if Pass 2 hits rate limit or timeout
+                    finalConfig = pass1Config
+                }
 
                 runOnUiThread {
                     pushUndoState()
-                    activeConfig = cloned
+                    activeConfig = finalConfig
                     updateActivePreview()
                     WidgetPrefs.save(this, activeConfig)
                     btnClonePhoto.isEnabled = true
                     btnRegeneratePreview?.isEnabled = true
                     btnAiEditPreview?.isEnabled = true
                     btnClonePhoto.text = "📷 Clone Widget from Photo"
-                    Toast.makeText(this, "Cloned! Tap + to save or ✨ AI Edit to tweak.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Cloned & refined! Tap + to save or ✨ AI Edit to tweak.", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -1312,9 +1403,14 @@ class MainActivity : AppCompatActivity() {
 
                 val payload = JSONObject()
                     .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))))
-                    .put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
+                    .put(
+                        "generationConfig",
+                        JSONObject()
+                            .put("temperature", 0.4)
+                            .put("responseMimeType", "application/json")
+                    )
 
-                val rawText = callGeminiWithRetry(apiKey, payload)
+                val rawText = callGeminiWithRetry(apiKey, payload, expectArray = true)
                 val jsonArray = JSONArray(rawText)
                 val designs = mutableListOf<WidgetConfig>()
                 for (i in 0 until jsonArray.length()) {
