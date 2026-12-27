@@ -93,45 +93,45 @@ class WidgetCloneService : Service() {
         }
 
         try {
-            broadcastStatus("pass1", "Reading colors, typography & layout...")
+            broadcastStatus("pass1", "Reading style, transparency & typography...")
             updateNotification("Step 1/2: Building Base Widget", "You can safely leave the app")
 
             val refBase64 = uriToBase64(uri)
             val retryNote = if (isRegenerate) {
-                "\nRETRY: Pay extra attention to exact proportions, font family match, background gradients, inner card radii, and crisp SVG icon geometry."
+                "\nRETRY: Pay extra attention to whether the widget is transparent/floating vs boxed, exact font personality, stroke/outline thickness, vertical fade masks, and digit overlap."
             } else ""
 
             val pass1Instruction = """
-                You are a pixel-accurate mobile widget UI & SVG reverse-engineer. Recreate the attached widget photo as faithfully as possible using self-contained HTML + CSS + inline SVG.
+                You are a pixel-accurate mobile widget & lock-screen clock reverse-engineer. Recreate the attached widget/clock photo as faithfully as possible using HTML + CSS + inline SVG.
                 Return ONLY raw JSON (no markdown) with these exact keys:
                 "aspectRatio": "square" (600x600) if ~1:1, "tall" (500x700) if portrait, or "wide" (800x440) if landscape,
-                "radius": integer 0-90 matching the widget corner roundness,
+                "radius": integer 0-90 matching the widget card corner roundness (use 0 if floating with transparent background),
                 "quickAction": default fallback action ("clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|""),
-                "hotspots": array of {"action": string, "x": 0-100, "y": 0-100, "w": 1-100, "h": 1-100} giving the exact percentage bounding box of each distinct feature area in the widget,
-                "html": a single root <div style="width:100%;height:100%;..."> (no <html>, <head>, or <body> tags).
+                "hotspots": array of {"action": string, "x": 0-100, "y": 0-100, "w": 1-100, "h": 1-100} giving the exact percentage bounding box of each distinct feature area,
+                "html": HTML snippet with optional <link> for Google Fonts + <style> + a single root <div style="width:100%;height:100%;..."> (no <html>, <head>, or <body> tags).
 
-                STRICT DESIGN & ACCURACY RULES:
-                1. FULL-BLEED SURFACE: Ignore any phone wallpaper, bezels, or outer drop shadows outside the widget card. The root div MUST fill 100% width and 100% height with zero outer margin so Android's launcher clips the card cleanly.
-                2. TYPOGRAPHY: Pick the closest bundled local font-family (NO external URLs):
-                   - 'Plus Jakarta Sans', sans-serif (modern iOS / geometric display)
-                   - 'Inter', sans-serif (clean UI / tabular stats)
-                   - 'Bebas Neue', sans-serif (tall condensed editorial clocks)
-                   - 'DotGothic16', monospace (dot-matrix / Nothing OS tech style)
-                   - 'Space Grotesk', sans-serif (futuristic geometric)
-                   - 'JetBrains Mono', monospace (developer / terminal / system stats)
-                   - 'Playfair Display', serif (luxury / magazine / aesthetic serif)
-                   Always set `font-variant-numeric: tabular-nums;` on clocks and percentages.
-                3. EXACT PROPORTIONS: Design cleanly for the logical canvas (600x600 square, 800x440 wide, 500x700 tall) using generous inner padding (24px-44px), concentric inner corner radii, and crisp visual hierarchy (large hero metric + subtle muted labels).
+                CRITICAL ACCURACY RULES:
+                1. FLOATING TRANSPARENT vs BOXED CARD:
+                   - Inspect whether the widget has an actual card container OR floats directly over a phone wallpaper (like iOS/Android lock-screen clocks).
+                   - If it FLOATS directly over wallpaper with NO card box: set `background: transparent;` on the root div and `"radius": 0`. NEVER paint the wallpaper's color as a solid rectangle behind floating text!
+                   - If it IS a boxed widget card: make the root div fill 100% width and 100% height edge-to-edge with zero outer margin and ignore any wallpaper outside the card.
+                2. TYPOGRAPHY (MATCH THE EXACT FONT PERSONALITY):
+                   - Offline local fonts always available: 'Plus Jakarta Sans', 'Inter', 'Bebas Neue', 'DotGothic16', 'Space Grotesk', 'JetBrains Mono', 'Playfair Display'.
+                   - If the reference uses a specialty display font NOT in that list (e.g., puffy bubble digits, ultra-tall condensed, retro pixel, script, chunky rounded), include a Google Fonts `<link href="https://fonts.googleapis.com/css2?family=...&display=swap" rel="stylesheet">` at the top of `html`.
+                   - Examples: Puffy/Bubble clocks -> 'Modak' or 'Titan One' or 'Rubik Bubbles' or 'Fredoka:wght@700'; Ultra-tall condensed -> 'Six Caps' or 'Bebas Neue' or 'Anton'; Retro -> 'Silkscreen'.
+                3. STYLIZED / ARTISTIC CLOCK TECHNIQUES:
+                   - PUFFY / OVERLAPPING / OUTLINED BUBBLE DIGITS (e.g., 2x2 stacked digits): NEVER put normal numbers inside rounded square boxes! Render HUGE individual digits using `{{H1}}`, `{{H2}}`, `{{M1}}`, `{{M2}}` inside an inline `<svg viewBox="0 0 600 600">` with `<text paint-order="stroke fill" stroke="..." stroke-width="..." stroke-linejoin="round">` (or CSS `-webkit-text-stroke`) so the actual letterforms have fat rounded shapes, clean outlines, alternating fills, and subtle overlap.
+                   - HOLLOW / OUTLINED / TALL STRETCHED CLOCKS: Use `fill="none"` with crisp `stroke` in SVG `<text>` (or `color: transparent; -webkit-text-stroke: 3px rgba(255,255,255,0.9);`) and stretch vertically with `transform: scaleY(...)` to fill 85-95% of the canvas width and height.
+                   - FADING / GRADIENT-MASKED TEXT: If digits fade smoothly at the bottom into the wallpaper, apply `-webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 45%, rgba(0,0,0,0.05) 100%); mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 45%, rgba(0,0,0,0.05) 100%);` (or an SVG `<linearGradient>` stroke).
                 4. LIVE PLACEHOLDERS (use ONLY these exact tokens, never invent new ones):
                    - Time: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}, {{NEXT_ALARM}}
-                   - Individual Clock Digits (use when digits have separate colors/styles): {{H1}}, {{H2}}, {{M1}}, {{M2}}
+                   - Individual Clock Digits: {{H1}}, {{H2}}, {{M1}}, {{M2}}
                    - Date: {{DATE}}, {{DAY}}, {{DAY_SHORT}}, {{MONTH}}, {{MONTH_SHORT}}, {{DAY_NUM}}, {{YEAR}}, {{GREETING}}
                    - Battery: {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}
                    - Bluetooth: {{BT_NAME}}, {{BT_BATTERY}}
                    - System: {{RAM_USED}}, {{RAM_TOTAL}}, {{RAM_PCT}}, {{STORAGE_FREE}}, {{STORAGE_TOTAL}}, {{STORAGE_PCT}}
                    - Analog Clock Hands: rotate({{HOUR_DEG}}deg) and rotate({{MIN_DEG}}deg)
-                5. LAYOUT SAFETY: Use CSS Flexbox/Grid for digital text so clock digits NEVER collide or clip (never use negative letter-spacing more than -6px or negative digit margin more than -12px). You MAY use `position: absolute` for analog clock hands, floating corner badges, glass specular highlights, decorative rings, and layered icons.
-                6. VECTOR CRAFT: Draw icons, dials, arcs, weather glyphs, and progress gauges as crisp inline <svg> with clean strokes and rounded caps. No external URLs.$retryNote
+                5. VECTOR CRAFT: Draw icons, dials, arcs, weather glyphs, and progress gauges as crisp inline <svg>. No external image URLs (only Google Fonts CSS links are allowed).$retryNote
             """.trimIndent()
 
             val pass1Parts = JSONArray()
@@ -152,19 +152,18 @@ class WidgetCloneService : Service() {
 
             WidgetPrefs.save(this, pass1Config)
             broadcastStatus("pass2", "Comparing preview vs reference photo & polishing...")
-            updateNotification("Step 2/2: Deep Visual Polish", "Fixing colors, typography & spacing...")
+            updateNotification("Step 2/2: Deep Visual Polish", "Fixing transparency, fonts & proportions...")
 
             var finalConfig = pass1Config
             try {
                 val renderedBmp = renderConfigSync(pass1Config)
                 if (renderedBmp != null) {
-                    // Use PNG so transparent rounded corners stay transparent instead of turning solid black in JPEG
                     val renderedBase64 = bitmapToPngBase64(renderedBmp, maxDim = 800)
                     renderedBmp.recycle()
 
                     val pass2Instruction = """
                         You are performing a strict pixel-level visual QA audit.
-                        IMAGE 1 is the target reference widget photo.
+                        IMAGE 1 is the target reference widget/clock photo.
                         IMAGE 2 is the current PNG preview rendered from the HTML/SVG below.
 
                         CURRENT CONFIG:
@@ -176,18 +175,18 @@ class WidgetCloneService : Service() {
                         ${pass1Config.html}
 
                         Return ONLY raw JSON (no markdown) with these exact keys IN THIS ORDER:
-                        1. "visualDiff": an array of 4 to 6 specific visual differences where IMAGE 2 fails to match IMAGE 1 (check typography weight/font, exact background gradient, padding, alignment, icon crispness, and element proportions).
+                        1. "visualDiff": an array of 4 to 6 specific visual differences where IMAGE 2 fails to match IMAGE 1. Explicitly check:
+                           - Did IMAGE 2 add an unwanted solid background rectangle behind a transparent floating clock?
+                           - Did IMAGE 2 turn puffy/outlined digits into plain boxes/tiles instead of actual styled letterforms?
+                           - Does the font weight, width/height stretch, outline stroke, overlap, or bottom fade-out mask match IMAGE 1?
+                           - Do the digits fill the same proportion of the canvas as IMAGE 1?
                         2. "aspectRatio": corrected "square" | "tall" | "wide"
-                        3. "radius": corrected integer 0-90
+                        3. "radius": corrected integer 0-90 (0 for transparent floating widgets)
                         4. "quickAction": corrected fallback action string
-                        5. "hotspots": array of {"action": string, "x": 0-100, "y": 0-100, "w": 1-100, "h": 1-100} matching the exact percentage area of every feature in the fixed widget
-                        6. "html": completely rewritten/fixed single root <div style="width:100%;height:100%;..."> that resolves EVERY SINGLE item listed in "visualDiff".
+                        5. "hotspots": array of {"action": string, "x": 0-100, "y": 0-100, "w": 1-100, "h": 1-100}
+                        6. "html": completely rewritten/fixed HTML (with Google Fonts <link> if needed + <style> + single root <div style="width:100%;height:100%;...">) that resolves EVERY SINGLE item in "visualDiff".
 
-                        RULES:
-                        - Do NOT return the same HTML unchanged.
-                        - Keep the root div full-bleed (width:100%; height:100%; no outer margin or fake wallpaper).
-                        - Keep all live placeholders intact and use only the bundled local fonts ('Plus Jakarta Sans', 'Inter', 'Bebas Neue', 'DotGothic16', 'Space Grotesk', 'JetBrains Mono', 'Playfair Display').
-                        - Fix any colliding/clipped text or misaligned SVG strokes.
+                        Do NOT return the same HTML unchanged. Keep all live placeholders intact. No external image URLs (only Google Fonts CSS links allowed).
                     """.trimIndent()
 
                     val pass2Parts = JSONArray()
@@ -307,7 +306,7 @@ class WidgetCloneService : Service() {
             result = bmp
             latch.countDown()
         }
-        latch.await(8, TimeUnit.SECONDS)
+        latch.await(10, TimeUnit.SECONDS)
         return result
     }
 
