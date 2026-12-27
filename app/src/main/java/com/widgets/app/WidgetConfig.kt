@@ -275,7 +275,7 @@ object HtmlWidgetRenderer {
     private data class BatteryInfo(val pct: Int, val statusLabel: String, val etaLabel: String)
     private data class DynamicPalette(val accent: String, val surface: String, val onSurface: String, val surfaceVariant: String)
 
-    // Bundled local font declarations (place matching .ttf files in app/src/main/assets/fonts/)
+    // Bundled local font declarations (files located in app/src/main/assets/fonts/)
     private const val BUNDLED_FONT_CSS = """
         @font-face { font-family: 'Plus Jakarta Sans'; src: url('file:///android_asset/fonts/PlusJakartaSans-Bold.ttf'); font-weight: 100 900; font-display: block; }
         @font-face { font-family: 'Inter'; src: url('file:///android_asset/fonts/Inter-SemiBold.ttf'); font-weight: 100 900; font-display: block; }
@@ -610,7 +610,7 @@ object HtmlWidgetRenderer {
                   if (a < 0.99) {
                     var stage = document.getElementById('widget-stage');
                     var first = stage ? stage.firstElementChild : document.body.firstElementChild;
-                    while (first && (first.tagName === 'STYLE' || first.tagName === 'SCRIPT')) {
+                    while (first && (first.tagName === 'STYLE' || first.tagName === 'SCRIPT' || first.tagName === 'LINK')) {
                       first = first.nextElementSibling;
                     }
                     if (!applyBgAlpha(first)) applyBgAlpha(stage);
@@ -646,7 +646,8 @@ object HtmlWidgetRenderer {
                 webView.settings.apply {
                     javaScriptEnabled = true
                     allowFileAccess = true
-                    cacheMode = WebSettings.LOAD_DEFAULT
+                    blockNetworkLoads = false
+                    cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
                     useWideViewPort = true
                     loadWithOverviewMode = false
                     textZoom = 100
@@ -685,11 +686,11 @@ object HtmlWidgetRenderer {
 
                 webView.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
-                        mainHandler.postDelayed({ snapBitmap() }, 500L)
+                        mainHandler.postDelayed({ snapBitmap() }, 1200L)
                     }
                 }
 
-                mainHandler.postDelayed({ snapBitmap() }, 2200L)
+                mainHandler.postDelayed({ snapBitmap() }, 3500L)
                 webView.loadDataWithBaseURL("file:///android_asset/", fullDoc, "text/html", "UTF-8", null)
             } catch (_: Exception) {
                 onReady(Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888))
@@ -739,21 +740,23 @@ object HtmlWidgetRenderer {
             "neon" -> Color.parseColor("#38BDF8")
             "glass" -> Color.argb(120, 255, 255, 255)
             "orb" -> Color.argb(110, 168, 85, 247)
-            else -> Color.argb(24, 255, 255, 255)
+            else -> Color.TRANSPARENT
         }
-        val strokeW = (if (config.stylePreset == "neon") 4f else 1.5f) * strokeScale
-        val inset = strokeW / 2f
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = strokeW
-            color = borderColor
+        if (borderColor != Color.TRANSPARENT) {
+            val strokeW = (if (config.stylePreset == "neon") 4f else 1.5f) * strokeScale
+            val inset = strokeW / 2f
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = strokeW
+                color = borderColor
+            }
+            canvas.drawRoundRect(
+                RectF(inset, inset, w - inset, h - inset),
+                (r - inset).coerceAtLeast(0f),
+                (r - inset).coerceAtLeast(0f),
+                borderPaint
+            )
         }
-        canvas.drawRoundRect(
-            RectF(inset, inset, w - inset, h - inset),
-            (r - inset).coerceAtLeast(0f),
-            (r - inset).coerceAtLeast(0f),
-            borderPaint
-        )
         return out
     }
 }
