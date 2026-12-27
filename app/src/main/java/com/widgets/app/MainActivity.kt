@@ -871,7 +871,12 @@ class MainActivity : AppCompatActivity() {
 
                 if (templates.isEmpty()) {
                     val emptyTv = TextView(this).apply {
-                        text = "No Explore widgets loaded.\nAdd WGT- or LIB- codes in ExploreWidgets.kt, or tap below to retry."
+                        text = if (ExploreWidgets.lastError.isNotBlank()) {
+    "Could not load Explore widgets:\n${ExploreWidgets.lastError}"
+} else {
+    "No Explore widgets found in explore.json."
+}
+
                         setTextColor(Color.parseColor("#8E90A6"))
                         textSize = 13f
                         gravity = Gravity.CENTER
