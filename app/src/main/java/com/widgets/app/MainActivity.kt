@@ -109,6 +109,45 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun callGeminiWithRetry(apiKey: String, payload: JSONObject): String {
+        val models = listOf("gemini-3.5-flash-lite", "gemini-2.5-flash")
+        var lastError = "Unknown error"
+
+        for (model in models) {
+            for (attempt in 1..2) {
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    connectTimeout = 15000
+                    readTimeout = 30000
+                    doOutput = true
+                }
+
+                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val responseText = stream?.bufferedReader()?.readText() ?: ""
+
+                if (code in 200..299) {
+                    return JSONObject(responseText)
+                        .getJSONArray("candidates").getJSONObject(0)
+                        .getJSONObject("content").getJSONArray("parts")
+                        .getJSONObject(0).getString("text")
+                        .replace("```json", "").replace("```", "").trim()
+                }
+
+                lastError = "HTTP $code: $responseText"
+                if (code == 503 || code == 429) {
+                    Thread.sleep(1500L * attempt)
+                } else {
+                    break
+                }
+            }
+        }
+        throw Exception(lastError)
+    }
+
     private fun pushUndoState() {
         undoStack.addLast(activeConfig)
         if (undoStack.size > 15) undoStack.removeFirst()
@@ -761,13 +800,6 @@ class MainActivity : AppCompatActivity() {
 
         thread {
             try {
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("Content-Type", "application/json")
-                    doOutput = true
-                }
-
                 val instruction = """
                     You are an elite UI/SVG widget editor. Modify the EXISTING Android widget below according to the user's edit request.
                     Keep all parts of the existing design that the user did NOT ask to change!
@@ -802,18 +834,7 @@ class MainActivity : AppCompatActivity() {
                             .put("responseMimeType", "application/json")
                     )
 
-                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
-
-                val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
-                val responseText = stream.bufferedReader().readText()
-                if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}: $responseText")
-
-                val rawText = JSONObject(responseText)
-                    .getJSONArray("candidates").getJSONObject(0)
-                    .getJSONObject("content").getJSONArray("parts")
-                    .getJSONObject(0).getString("text")
-                    .replace("```json", "").replace("```", "").trim()
-
+                val rawText = callGeminiWithRetry(apiKey, payload)
                 val edited = WidgetPrefs.fromJson(JSONObject(rawText)).copy(
                     id = currentSnapshot.id,
                     stylePreset = currentSnapshot.stylePreset,
@@ -1191,13 +1212,6 @@ class MainActivity : AppCompatActivity() {
         thread {
             try {
                 val base64Image = uriToBase64(uri)
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("Content-Type", "application/json")
-                    doOutput = true
-                }
-
                 val retryNote = if (isRegenerate) {
                     "\nIMPORTANT RETRY: The previous attempt had layout or visual flaws. Pay extra attention to exact proportions, alignment, clean spacing, and zero overlapping elements."
                 } else ""
@@ -1235,18 +1249,7 @@ class MainActivity : AppCompatActivity() {
                             .put("responseMimeType", "application/json")
                     )
 
-                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
-
-                val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
-                val responseText = stream.bufferedReader().readText()
-                if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}: $responseText")
-
-                val rawText = JSONObject(responseText)
-                    .getJSONArray("candidates").getJSONObject(0)
-                    .getJSONObject("content").getJSONArray("parts")
-                    .getJSONObject(0).getString("text")
-                    .replace("```json", "").replace("```", "").trim()
-
+                val rawText = callGeminiWithRetry(apiKey, payload)
                 val cloned = WidgetPrefs.fromJson(JSONObject(rawText)).copy(id = UUID.randomUUID().toString())
 
                 runOnUiThread {
@@ -1295,13 +1298,6 @@ class MainActivity : AppCompatActivity() {
 
         thread {
             try {
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("Content-Type", "application/json")
-                    doOutput = true
-                }
-
                 val systemInstruction = """
                     You are an elite UI/SVG widget designer. Create 3 distinctly different, stunning Android widgets for the user's request using pure HTML + CSS + inline SVG.
                     Return ONLY a raw JSON ARRAY of 3 objects (no markdown). Each object must have:
@@ -1318,18 +1314,7 @@ class MainActivity : AppCompatActivity() {
                     .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))))
                     .put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
 
-                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
-
-                val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
-                val responseText = stream.bufferedReader().readText()
-                if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}: $responseText")
-
-                val rawText = JSONObject(responseText)
-                    .getJSONArray("candidates").getJSONObject(0)
-                    .getJSONObject("content").getJSONArray("parts")
-                    .getJSONObject(0).getString("text")
-                    .replace("```json", "").replace("```", "").trim()
-
+                val rawText = callGeminiWithRetry(apiKey, payload)
                 val jsonArray = JSONArray(rawText)
                 val designs = mutableListOf<WidgetConfig>()
                 for (i in 0 until jsonArray.length()) {
