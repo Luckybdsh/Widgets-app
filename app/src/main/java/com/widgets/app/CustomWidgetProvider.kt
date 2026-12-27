@@ -7,6 +7,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
@@ -15,6 +16,7 @@ import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.widget.RemoteViews
+import java.util.concurrent.atomic.AtomicInteger
 
 class CustomWidgetProvider : AppWidgetProvider() {
 
@@ -29,15 +31,14 @@ class CustomWidgetProvider : AppWidgetProvider() {
             return
         }
 
-        var remaining = appWidgetIds.size
+        val remaining = AtomicInteger(appWidgetIds.size)
         for (appWidgetId in appWidgetIds) {
             if (!WidgetPrefs.hasConfigForWidgetId(context, appWidgetId)) {
                 val cfg = WidgetPrefs.consumePendingPin(context) ?: WidgetPrefs.load(context)
                 WidgetPrefs.saveForWidgetId(context, appWidgetId, cfg)
             }
             updateAppWidget(context, appWidgetManager, appWidgetId) {
-                remaining--
-                if (remaining <= 0) pendingResult.finish()
+                if (remaining.decrementAndGet() <= 0) pendingResult.finish()
             }
         }
         scheduleNextMinuteTick(context)
@@ -61,21 +62,24 @@ class CustomWidgetProvider : AppWidgetProvider() {
         for (appWidgetId in appWidgetIds) {
             WidgetPrefs.deleteForWidgetId(context, appWidgetId)
         }
+        scheduleNextMinuteTick(context)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
-            ACTION_TICK -> {
+            ACTION_TICK,
+            Intent.ACTION_USER_PRESENT,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED -> {
                 val manager = AppWidgetManager.getInstance(context)
                 val ids = manager.getAppWidgetIds(ComponentName(context, CustomWidgetProvider::class.java))
                 if (ids.isNotEmpty()) {
                     val pendingResult = goAsync()
-                    var remaining = ids.size
+                    val remaining = AtomicInteger(ids.size)
                     for (id in ids) {
                         updateAppWidget(context, manager, id) {
-                            remaining--
-                            if (remaining <= 0) pendingResult.finish()
+                            if (remaining.decrementAndGet() <= 0) pendingResult.finish()
                         }
                     }
                     scheduleNextMinuteTick(context)
@@ -129,6 +133,20 @@ class CustomWidgetProvider : AppWidgetProvider() {
             intArrayOf(R.id.cell_3_0, R.id.cell_3_1, R.id.cell_3_2, R.id.cell_3_3)
         )
 
+        private val TIME_TOKENS = listOf(
+            "{{time", "{{hour", "{{min", "{{h1}}", "{{h2}}", "{{m1}}", "{{m2}}", "{{ampm}}", "{{next_alarm}}"
+        )
+
+        private fun hasAnyClockWidget(context: Context): Boolean {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(ComponentName(context, CustomWidgetProvider::class.java))
+            if (ids.isEmpty()) return false
+            return ids.any { id ->
+                val html = WidgetPrefs.loadForWidgetId(context, id).html.lowercase()
+                TIME_TOKENS.any { token -> html.contains(token) }
+            }
+        }
+
         private fun resolveAction(config: WidgetConfig): String {
             val explicit = config.quickAction.trim().lowercase()
             if (explicit.isNotBlank()) return explicit
@@ -139,14 +157,13 @@ class CustomWidgetProvider : AppWidgetProvider() {
                 html.contains("{{battery}}") || html.contains("{{charge_eta}}") || html.contains("charged") -> "battery"
                 html.contains("{{ram_") || html.contains("{{storage_") -> "settings"
                 html.contains("weather") || html.contains("°c") || html.contains("°f") || html.contains("forecast") -> "weather"
-                html.contains("{{time}}") || html.contains("{{time_24}}") || html.contains("{{hour_deg}}") || html.contains("{{hour}}") || html.contains("{{next_alarm}}") -> "clock"
-                html.contains("{{date}}") || html.contains("{{day}}") -> "calendar"
+                html.contains("{{time") || html.contains("{{hour") || html.contains("{{h1}}") || html.contains("{{next_alarm}}") -> "clock"
+                html.contains("{{date}}") || html.contains("{{day") -> "calendar"
                 else -> ""
             }
         }
 
         private fun resolveActionAtPoint(config: WidgetConfig, cx: Float, cy: Float, fallback: String): String {
-            // Pick the smallest (most specific) AI hotspot containing this cell's center
             val match = config.hotspots
                 .filter { hs ->
                     cx >= hs.x && cx <= (hs.x + hs.w) && cy >= hs.y && cy <= (hs.y + hs.h)
@@ -218,15 +235,38 @@ class CustomWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun computeDynamicSize(appWidgetManager: AppWidgetManager, appWidgetId: Int): Pair<Int, Int> {
+        private fun computeDynamicSize(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int
+        ): Pair<Int, Int> {
             val opts = appWidgetManager.getAppWidgetOptions(appWidgetId)
-            val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
-            val minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
-            if (minW <= 0 || minH <= 0) return Pair(0, 0)
+            val isLandscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-            val maxDim = 760f
-            val scale = minOf(maxDim / maxOf(minW, minH), 2.5f)
-            return Pair((minW * scale).toInt(), (minH * scale).toInt())
+            val dpW = if (isLandscape) {
+                opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
+                    .takeIf { it > 0 } ?: opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+            } else {
+                opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+            }
+
+            val dpH = if (isLandscape) {
+                opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            } else {
+                opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+                    .takeIf { it > 0 } ?: opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            }
+
+            if (dpW <= 0 || dpH <= 0) return Pair(0, 0)
+
+            val density = context.resources.displayMetrics.density
+            val pxW = dpW * density
+            val pxH = dpH * density
+
+            // Render at native physical pixels, capped safely under RemoteViews Binder memory limits
+            val maxDim = 1120f
+            val downscale = minOf(1f, maxDim / maxOf(pxW, pxH))
+            return Pair((pxW * downscale).toInt(), (pxH * downscale).toInt())
         }
 
         fun updateAppWidget(
@@ -236,7 +276,7 @@ class CustomWidgetProvider : AppWidgetProvider() {
             onDone: () -> Unit = {}
         ) {
             val config = WidgetPrefs.loadForWidgetId(context, appWidgetId)
-            val (dynW, dynH) = computeDynamicSize(appWidgetManager, appWidgetId)
+            val (dynW, dynH) = computeDynamicSize(context, appWidgetManager, appWidgetId)
 
             HtmlWidgetRenderer.renderToBitmap(context, config, dynW, dynH) { rendered ->
                 val views = RemoteViews(context.packageName, R.layout.widget_layout)
@@ -268,8 +308,33 @@ class CustomWidgetProvider : AppWidgetProvider() {
             val pending = PendingIntent.getBroadcast(
                 context, 99, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+
+            // Cancel per-minute ticks if no clock widgets are currently on the home screen
+            if (!hasAnyClockWidget(context)) {
+                alarmManager.cancel(pending)
+                return
+            }
+
             val nextMinute = ((System.currentTimeMillis() / 60000L) + 1L) * 60000L
-            alarmManager.set(AlarmManager.RTC, nextMinute, pending)
+            try {
+                when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                        if (alarmManager.canScheduleExactAlarms()) {
+                            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC, nextMinute, pending)
+                        } else {
+                            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC, nextMinute, pending)
+                        }
+                    }
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.M -> {
+                        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC, nextMinute, pending)
+                    }
+                    else -> {
+                        alarmManager.setExact(AlarmManager.RTC, nextMinute, pending)
+                    }
+                }
+            } catch (_: SecurityException) {
+                alarmManager.set(AlarmManager.RTC, nextMinute, pending)
+            }
         }
     }
 }
