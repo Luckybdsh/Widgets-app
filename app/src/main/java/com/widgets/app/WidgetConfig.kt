@@ -337,8 +337,15 @@ object HtmlWidgetRenderer {
         val etaHrs = String.format(Locale.getDefault(), "%.1f", ((100 - batteryPct).coerceAtLeast(5)) / 40.0)
         val hourDeg = ((cal.get(Calendar.HOUR) + cal.get(Calendar.MINUTE) / 60f) * 30f).toInt()
         val minDeg = (cal.get(Calendar.MINUTE) * 6f).toInt()
-                val hour12NoPad = SimpleDateFormat("h", Locale.getDefault()).format(now)
+        val hour12NoPad = SimpleDateFormat("h", Locale.getDefault()).format(now)
         val hour24 = SimpleDateFormat("HH", Locale.getDefault()).format(now)
+                val h1 = hour.getOrNull(0)?.toString() ?: "0"
+        val h2 = hour.getOrNull(1)?.toString() ?: "0"
+        val m1 = minute.getOrNull(0)?.toString() ?: "0"
+        val m2 = minute.getOrNull(1)?.toString() ?: "0"
+        val monthUpper = SimpleDateFormat("MMMM", Locale.getDefault()).format(now).uppercase(Locale.getDefault())
+        val dayNum = SimpleDateFormat("d", Locale.getDefault()).format(now)
+        val yearStr = SimpleDateFormat("yyyy", Locale.getDefault()).format(now)
 
         var out = rawHtml
             .replace("{{TIME}}", time12, ignoreCase = true)
@@ -366,6 +373,14 @@ object HtmlWidgetRenderer {
             .replace("{{STORAGE_TOTAL}}", storageTotal, ignoreCase = true)
             .replace("{{STORAGE_PCT}}", storagePct.toString(), ignoreCase = true)
             .replace("{{NEXT_ALARM}}", nextAlarm, ignoreCase = true)
+                        .replace("{{H1}}", h1, ignoreCase = true)
+            .replace("{{H2}}", h2, ignoreCase = true)
+            .replace("{{M1}}", m1, ignoreCase = true)
+            .replace("{{M2}}", m2, ignoreCase = true)
+            .replace("{{MONTH}}", monthUpper, ignoreCase = true)
+            .replace("{{DAY_NUM}}", dayNum, ignoreCase = true)
+            .replace("{{YEAR}}", yearStr, ignoreCase = true)
+
 
         out = Regex("\\{\\{[^}]+\\}\\}").replace(out, "")
         return out
