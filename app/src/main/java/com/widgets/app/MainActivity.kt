@@ -603,7 +603,7 @@ class MainActivity : AppCompatActivity() {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")
                     connectTimeout = 20000
-                    readTimeout = 60000
+                    readTimeout = 120000
                     doOutput = true
                 }
 
@@ -2108,39 +2108,13 @@ class MainActivity : AppCompatActivity() {
         showPreviewLoading(
             title = "✨ Designing 3 Widgets",
             subtitle = "Crafting layouts & auto-mapping feature tap areas...",
-            estimatedSeconds = 20
+            estimatedSeconds = 60
         )
 
         thread {
             try {
-                val systemInstruction = """
-                    You are an elite UI/SVG widget designer. Create 3 distinctly different, stunning Android widgets for the user's request using pure HTML + CSS + inline SVG.
-                    Target aspectRatio preferred by user: "${activeConfig.aspectRatio}".
-                    Return ONLY a raw JSON ARRAY of 3 objects (no markdown). Each object must have:
-                    "aspectRatio": "wide" (800px x 440px), "square" (600px x 600px), or "tall" (500px x 700px),
-                    "radius": integer 30-75,
-                    "quickAction": default fallback action ("clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|""),
-                    "hotspots": array of {"action": string, "x": 0-100, "y": 0-100, "w": 1-100, "h": 1-100} giving the exact percentage bounding box of every interactive feature area in your layout,
-                    "html": a single root <div style="width:100%;height:100%;..."> (no <html>/<head>/<body> tags) using live placeholders:
-                      {{TIME}}, {{TIME_24}}, {{DATE}}, {{DAY}}, {{NEXT_ALARM}}, {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}, {{BT_NAME}}, {{BT_BATTERY}}, {{RAM_USED}}, {{RAM_TOTAL}}, {{RAM_PCT}}, {{STORAGE_FREE}}, {{STORAGE_TOTAL}}, {{STORAGE_PCT}}, {{HOUR_DEG}}, {{MIN_DEG}}.
-                    No external images or fonts. Keep comfortable padding so nothing clips or overlaps.
-                    User request: $userPrompt
-                """.trimIndent()
-
-                val payload = JSONObject()
-                    .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))))
-                    .put(
-                        "generationConfig",
-                        JSONObject()
-                            .put("temperature", 0.4)
-                            .put("responseMimeType", "application/json")
-                    )
-
-                val rawText = callGeminiWithRetry(apiKey, payload, expectArray = true)
-                val jsonArray = JSONArray(rawText)
-                val designs = mutableListOf<WidgetConfig>()
-                for (i in 0 until jsonArray.length()) {
-                    designs.add(WidgetPrefs.fromJson(jsonArray.getJSONObject(i)))
+                val designs = WidgetDesigner.design(this, userPrompt, activeConfig.aspectRatio) { payload ->
+                    callGeminiWithRetry(apiKey, payload)
                 }
 
                 runOnUiThread {
