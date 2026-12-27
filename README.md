@@ -3,7 +3,13 @@
 **AI-powered Android home screen widgets** built from natural-language prompts or reference screenshots. Design, customize, clone, share, and sync interactive HTML/CSS-rendered widgets directly to your Android home screen.
 
 ---
+<div align="center">
+  <a href="https://github.com/Luckybdsh/redial-pie/releases/download/V1.0/app-debug.apk">
+    <img src="app/assets/download-button.svg" alt="Download" width="200"/>
+  </a>
+</div>
 
+---
 ## Features
 
 - **AI Widget Generation** — Describe any widget by typing or using voice input (`🎤`), optionally refine it with **Enhance Prompt**, and generate **3 distinct design variants** at once via the Gemini API.
