@@ -123,8 +123,8 @@ class MainActivity : AppCompatActivity() {
         return if (start >= 0 && end > start) cleaned.substring(start, end + 1) else cleaned
     }
 
-    private fun callGeminiWithRetry(apiKey: String, payload: JSONObject, expectArray: Boolean = false): String {
-        val models = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite")
+        private fun callGeminiWithRetry(apiKey: String, payload: JSONObject, expectArray: Boolean = false): String {
+        val models = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
         var lastError = "Unknown error"
 
         for (model in models) {
@@ -161,6 +161,7 @@ class MainActivity : AppCompatActivity() {
         }
         throw Exception(lastError)
     }
+
 
     private fun pushUndoState() {
         undoStack.addLast(activeConfig)
