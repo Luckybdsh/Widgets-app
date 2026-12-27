@@ -120,6 +120,58 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+        private val cloneStatusReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val step = intent?.getStringExtra(WidgetCloneService.EXTRA_STATUS_STEP) ?: return
+            val msg = intent.getStringExtra(WidgetCloneService.EXTRA_STATUS_MSG) ?: ""
+            when (step) {
+                "pass1" -> updatePreviewLoading("📷 Step 1/2: Building Base", msg, 35)
+                "pass2" -> {
+                    activeConfig = WidgetPrefs.load(this@MainActivity)
+                    updateSizeSelectorUI()
+                    updateActivePreview()
+                    updatePreviewLoading("🔍 Step 2/2: Deep Polish", msg, 25)
+                }
+                "done" -> {
+                    hidePreviewLoading()
+                    activeConfig = WidgetPrefs.load(this@MainActivity)
+                    updateSizeSelectorUI()
+                    updateActivePreview()
+                    refreshLibraryUI()
+                    btnClonePhoto.isEnabled = true
+                    btnRegeneratePreview?.isEnabled = true
+                    btnAiEditPreview?.isEnabled = true
+                    btnClonePhoto.text = "📷  Clone Widget from Photo"
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                }
+                "error" -> {
+                    hidePreviewLoading()
+                    btnClonePhoto.isEnabled = true
+                    btnRegeneratePreview?.isEnabled = true
+                    btnAiEditPreview?.isEnabled = true
+                    btnClonePhoto.text = "📷  Clone Widget from Photo"
+                    Toast.makeText(this@MainActivity, "Clone Error: $msg", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val filter = android.content.IntentFilter(WidgetCloneService.ACTION_CLONE_STATUS)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(cloneStatusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(cloneStatusReceiver, filter)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        try { unregisterReceiver(cloneStatusReceiver) } catch (_: Exception) {}
+    }
+
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -2006,11 +2058,14 @@ class MainActivity : AppCompatActivity() {
         return result
     }
 
-    private fun cloneWidgetFromPhoto(uri: Uri, isRegenerate: Boolean = false) {
-        val apiKey = BuildConfig.GEMINI_API_KEY.trim()
-        if (apiKey.isEmpty()) {
-            Toast.makeText(this, "API key missing in GitHub Secrets.", Toast.LENGTH_LONG).show()
-            return
+    
+                        private fun cloneWidgetFromPhoto(uri: Uri, isRegenerate: Boolean = false) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 102)
+            }
         }
 
         lastClonedUri = uri
@@ -2019,160 +2074,16 @@ class MainActivity : AppCompatActivity() {
         btnClonePhoto.isEnabled = false
         btnRegeneratePreview?.isEnabled = false
         btnAiEditPreview?.isEnabled = false
-        btnClonePhoto.text = "⏳ Cloning (Step 1/2)..."
+        btnClonePhoto.text = "⏳ Cloning in background..."
         showPreviewLoading(
-            title = if (isRegenerate) "↻ Step 1/2: Re-analyzing Photo" else "📷 Step 1/2: Building Base Widget",
-            subtitle = "Reading colors, layout & feature areas...",
-            estimatedSeconds = 25
+            title = if (isRegenerate) "↻ Re-cloning in Background" else "📷 Cloning in Background",
+            subtitle = "You can leave the app — we'll notify you when ready!",
+            estimatedSeconds = 45
         )
 
-        thread {
-            try {
-                val refBase64 = uriToBase64(uri)
-                val retryNote = if (isRegenerate) {
-                    "\nRETRY: Pay extra attention to exact proportions, font sizes, background gradients, and icon geometry."
-                } else ""
-
-                val pass1Instruction = """
-                    You are a pixel-accurate UI/SVG reverse-engineer. Recreate the attached widget photo as faithfully as possible using self-contained HTML + CSS + inline SVG.
-                    Return ONLY raw JSON (no markdown) with these exact keys:
-                    "aspectRatio": "square" (600x600) if ~1:1, "tall" (500x700) if portrait, or "wide" (800x440) if landscape,
-                    "radius": integer 0-90 matching the widget corner roundness,
-                    "quickAction": default fallback action ("clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|""),
-                    "hotspots": array of {"action": string, "x": 0-100, "y": 0-100, "w": 1-100, "h": 1-100} giving the exact percentage bounding box of each distinct feature area in the widget,
-                    "html": a single root <div style="width:100%;height:100%;..."> (no <html>, <head>, or <body> tags).
-
-                    STRICT ACCURACY RULES:
-                    1. Match exact background colors, gradients, borders, shadows, alignment, and relative proportions from the photo.
-                    2. Scale everything cleanly to the exact pixel canvas (600x600 square, 800x440 wide, 500x700 tall) so nothing clips or overlaps.
-                    3. Use live placeholders instead of hardcoded values:
-                       - Time & Alarm: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}, {{NEXT_ALARM}}
-                       - Date: {{DATE}}, {{DAY}}
-                       - Battery: {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}
-                       - Bluetooth: {{BT_NAME}}, {{BT_BATTERY}}
-                       - System: {{RAM_USED}}, {{RAM_TOTAL}}, {{RAM_PCT}}, {{STORAGE_FREE}}, {{STORAGE_TOTAL}}, {{STORAGE_PCT}}
-                       - Analog clock hands: rotate({{HOUR_DEG}}deg) and rotate({{MIN_DEG}}deg)
-                    4. Use crisp inline <svg> for icons, dials, gauges, and shapes. No external URLs or external fonts.$retryNote
-                """.trimIndent()
-
-                val pass1Parts = JSONArray()
-                    .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", refBase64)))
-                    .put(JSONObject().put("text", pass1Instruction))
-
-                val pass1Payload = JSONObject()
-                    .put("contents", JSONArray().put(JSONObject().put("parts", pass1Parts)))
-                    .put(
-                        "generationConfig",
-                        JSONObject()
-                            .put("temperature", if (isRegenerate) 0.25 else 0.1)
-                            .put("responseMimeType", "application/json")
-                    )
-
-                val pass1Raw = callGeminiWithRetry(
-                    apiKey,
-                    pass1Payload,
-                    expectArray = false,
-                    models = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
-                )
-                val pass1Config = WidgetPrefs.fromJson(JSONObject(pass1Raw)).copy(id = UUID.randomUUID().toString())
-
-                runOnUiThread {
-                    pushUndoState()
-                    activeConfig = pass1Config
-                    updateSizeSelectorUI()
-                    updateActivePreview()
-                    WidgetPrefs.save(this, activeConfig)
-                    btnClonePhoto.text = "🔍 Deep Polishing (Step 2/2)..."
-                    updatePreviewLoading(
-                        title = "🔍 Step 2/2: Deep Visual Polish",
-                        subtitle = "Comparing preview vs reference photo & refining feature areas...",
-                        estimatedSeconds = 25
-                    )
-                }
-
-                var finalConfig = pass1Config
-                try {
-                    val renderedBmp = renderConfigSync(pass1Config)
-                    if (renderedBmp != null) {
-                        val renderedBase64 = bitmapToBase64(renderedBmp, maxDim = 800, quality = 92)
-                        renderedBmp.recycle()
-
-                        val pass2Instruction = """
-                            You are performing a strict pixel-level visual QA audit.
-                            IMAGE 1 is the target reference widget photo.
-                            IMAGE 2 is the current rendered preview of the HTML/SVG below.
-
-                            CURRENT CONFIG:
-                            aspectRatio: "${pass1Config.aspectRatio}"
-                            radius: ${pass1Config.radius}
-                            quickAction: "${pass1Config.quickAction}"
-                            hotspots: ${WidgetPrefs.toJson(pass1Config).optJSONArray("hotspots")}
-                            html:
-                            ${pass1Config.html}
-
-                            Return ONLY raw JSON (no markdown) with these exact keys IN THIS ORDER:
-                            1. "visualDiff": an array of 4 to 6 specific visual differences where IMAGE 2 fails to match IMAGE 1.
-                            2. "aspectRatio": corrected "square" | "tall" | "wide"
-                            3. "radius": corrected integer 0-90
-                            4. "quickAction": corrected fallback action string
-                            5. "hotspots": array of {"action": string, "x": 0-100, "y": 0-100, "w": 1-100, "h": 1-100} matching the exact percentage area of every feature in the fixed widget
-                            6. "html": completely rewritten/fixed single root <div style="width:100%;height:100%;..."> that resolves EVERY SINGLE item listed in "visualDiff".
-
-                            Do NOT return the same HTML unchanged. Keep all live placeholders intact. No external URLs or fonts.
-                        """.trimIndent()
-
-                        val pass2Parts = JSONArray()
-                            .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", refBase64)))
-                            .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", renderedBase64)))
-                            .put(JSONObject().put("text", pass2Instruction))
-
-                        val pass2Payload = JSONObject()
-                            .put("contents", JSONArray().put(JSONObject().put("parts", pass2Parts)))
-                            .put(
-                                "generationConfig",
-                                JSONObject()
-                                    .put("temperature", 0.1)
-                                    .put("responseMimeType", "application/json")
-                            )
-
-                        val pass2Raw = callGeminiWithRetry(
-                            apiKey,
-                            pass2Payload,
-                            expectArray = false,
-                            models = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
-                        )
-                        finalConfig = WidgetPrefs.fromJson(JSONObject(pass2Raw)).copy(id = pass1Config.id)
-                    }
-                } catch (_: Exception) {
-                    finalConfig = pass1Config
-                }
-
-                runOnUiThread {
-                    hidePreviewLoading()
-                    if (finalConfig != pass1Config) {
-                        activeConfig = finalConfig
-                        updateSizeSelectorUI()
-                        updateActivePreview()
-                        WidgetPrefs.save(this, activeConfig)
-                    }
-                    btnClonePhoto.isEnabled = true
-                    btnRegeneratePreview?.isEnabled = true
-                    btnAiEditPreview?.isEnabled = true
-                    btnClonePhoto.text = "📷  Clone Widget from Photo"
-                    Toast.makeText(this, "Cloned & polished! Feature tap areas auto-mapped.", Toast.LENGTH_SHORT).show()
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    hidePreviewLoading()
-                    Toast.makeText(this, "Clone Error: ${e.message}", Toast.LENGTH_LONG).show()
-                    btnClonePhoto.isEnabled = true
-                    btnRegeneratePreview?.isEnabled = true
-                    btnAiEditPreview?.isEnabled = true
-                    btnClonePhoto.text = "📷  Clone Widget from Photo"
-                }
-            }
-        }
+        WidgetCloneService.startClone(this, uri, isRegenerate)
     }
+
 
     private fun generate3DesignsWithAI() {
         val apiKey = BuildConfig.GEMINI_API_KEY.trim()
