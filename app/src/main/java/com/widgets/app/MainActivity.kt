@@ -123,8 +123,12 @@ class MainActivity : AppCompatActivity() {
         return if (start >= 0 && end > start) cleaned.substring(start, end + 1) else cleaned
     }
 
-        private fun callGeminiWithRetry(apiKey: String, payload: JSONObject, expectArray: Boolean = false): String {
-        val models = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
+            private fun callGeminiWithRetry(
+        apiKey: String,
+        payload: JSONObject,
+        expectArray: Boolean = false,
+        models: List<String> = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash")
+    ): String {
         var lastError = "Unknown error"
 
         for (model in models) {
@@ -133,34 +137,42 @@ class MainActivity : AppCompatActivity() {
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     setRequestProperty("Content-Type", "application/json")
-                    connectTimeout = 20000
-                    readTimeout = 60000
+                    connectTimeout = 12000
+                    readTimeout = 25000
                     doOutput = true
                 }
 
-                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
-                val code = conn.responseCode
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val responseText = stream?.bufferedReader()?.readText() ?: ""
+                try {
+                    OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val responseText = stream?.bufferedReader()?.readText() ?: ""
 
-                if (code in 200..299) {
-                    val raw = JSONObject(responseText)
-                        .getJSONArray("candidates").getJSONObject(0)
-                        .getJSONObject("content").getJSONArray("parts")
-                        .getJSONObject(0).getString("text")
-                    return extractCleanJson(raw, expectArray)
-                }
+                    if (code in 200..299) {
+                        val raw = JSONObject(responseText)
+                            .getJSONArray("candidates").getJSONObject(0)
+                            .getJSONObject("content").getJSONArray("parts")
+                            .getJSONObject(0).getString("text")
+                        return extractCleanJson(raw, expectArray)
+                    }
 
-                lastError = "HTTP $code: $responseText"
-                if (code == 503 || code == 429) {
-                    Thread.sleep(1500L * attempt)
-                } else {
+                    lastError = "HTTP $code: $responseText"
+                    if (code == 503 || code == 429) {
+                        Thread.sleep(1000L * attempt)
+                    } else {
+                        break
+                    }
+                } catch (e: Exception) {
+                    lastError = e.message ?: "Timeout"
                     break
+                } finally {
+                    conn.disconnect()
                 }
             }
         }
         throw Exception(lastError)
     }
+
 
 
     private fun pushUndoState() {
@@ -1295,14 +1307,106 @@ class MainActivity : AppCompatActivity() {
                         btnClonePhoto.text = "🔍 Pass 2/2: Auto-Refining Accuracy..."
                     }
                     val renderedBmp = renderConfigSync(pass1Config)
+    private fun uriToBase64(uri: Uri): String {
+        val input = contentResolver.openInputStream(uri) ?: throw Exception("Cannot read image")
+        val original = BitmapFactory.decodeStream(input) ?: throw Exception("Invalid image")
+        input.close()
+        val encoded = bitmapToBase64(original, maxDim = 768, quality = 85)
+        original.recycle()
+        return encoded
+    }
+
+    private fun renderConfigSync(config: WidgetConfig): Bitmap? {
+        val latch = CountDownLatch(1)
+        var result: Bitmap? = null
+        HtmlWidgetRenderer.renderToBitmap(this, config) { bmp ->
+            result = bmp
+            latch.countDown()
+        }
+        latch.await(6, TimeUnit.SECONDS)
+        return result
+    }
+
+    private fun cloneWidgetFromPhoto(uri: Uri, isRegenerate: Boolean = false) {
+        val apiKey = BuildConfig.GEMINI_API_KEY.trim()
+        if (apiKey.isEmpty()) {
+            Toast.makeText(this, "API key missing in GitHub Secrets.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        lastClonedUri = uri
+        lastSourceType = "clone"
+
+        btnClonePhoto.isEnabled = false
+        btnRegeneratePreview?.isEnabled = false
+        btnAiEditPreview?.isEnabled = false
+        btnClonePhoto.text = if (isRegenerate) "↻ Pass 1/2: Re-cloning..." else "📷 Pass 1/2: Cloning..."
+
+        thread {
+            try {
+                val refBase64 = uriToBase64(uri)
+                val retryNote = if (isRegenerate) {
+                    "\nRETRY: Fix any layout, alignment, color, or proportion mistakes from before."
+                } else ""
+
+                val pass1Instruction = """
+                    Recreate this widget photo accurately using self-contained HTML + CSS + inline SVG.
+                    Return ONLY raw JSON (no markdown) with these exact keys:
+                    "aspectRatio": "square" (600x600), "tall" (500x700), or "wide" (800x440),
+                    "radius": integer 0-90,
+                    "quickAction": "clock"|"weather"|"battery"|"bluetooth"|"calendar"|"music"|"wifi"|"torch"|"sound"|"settings"|"",
+                    "html": a single root <div style="width:100%;height:100%;..."> (no <html>/<head>/<body> tags).
+
+                    RULES:
+                    1. Match exact background colors/gradients, proportions, font weights, alignment, and SVG icons.
+                    2. Scale cleanly to the canvas (600x600 square, 800x440 wide, 500x700 tall) with no clipping or overlap.
+                    3. Use live placeholders: {{TIME}}, {{TIME_24}}, {{HOUR}}, {{MINUTE}}, {{AMPM}}, {{NEXT_ALARM}}, {{DATE}}, {{DAY}}, {{BATTERY}}, {{BATTERY_STATUS}}, {{CHARGE_ETA}}, {{BT_NAME}}, {{BT_BATTERY}}, {{RAM_USED}}, {{RAM_TOTAL}}, {{RAM_PCT}}, {{STORAGE_FREE}}, {{STORAGE_TOTAL}}, {{STORAGE_PCT}}, rotate({{HOUR_DEG}}deg), rotate({{MIN_DEG}}deg).
+                    4. Inline <svg> only. No external URLs or fonts.$retryNote
+                """.trimIndent()
+
+                val pass1Parts = JSONArray()
+                    .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", refBase64)))
+                    .put(JSONObject().put("text", pass1Instruction))
+
+                val pass1Payload = JSONObject()
+                    .put("contents", JSONArray().put(JSONObject().put("parts", pass1Parts)))
+                    .put(
+                        "generationConfig",
+                        JSONObject()
+                            .put("temperature", if (isRegenerate) 0.25 else 0.1)
+                            .put("maxOutputTokens", 3500)
+                            .put("responseMimeType", "application/json")
+                    )
+
+                // Fast Pass 1 with Flash-Lite
+                val pass1Raw = callGeminiWithRetry(
+                    apiKey,
+                    pass1Payload,
+                    expectArray = false,
+                    models = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash")
+                )
+                val pass1Config = WidgetPrefs.fromJson(JSONObject(pass1Raw)).copy(id = UUID.randomUUID().toString())
+
+                // Show Pass 1 immediately so the UI feels instant
+                runOnUiThread {
+                    pushUndoState()
+                    activeConfig = pass1Config
+                    updateActivePreview()
+                    WidgetPrefs.save(this, activeConfig)
+                    btnClonePhoto.text = "🔍 Pass 2/2: Polishing..."
+                }
+
+                // Pass 2: Visual comparison & refinement with 3.8 Flash
+                var finalConfig = pass1Config
+                try {
+                    val renderedBmp = renderConfigSync(pass1Config)
                     if (renderedBmp != null) {
-                        val renderedBase64 = bitmapToBase64(renderedBmp, maxDim = 800, quality = 90)
+                        val renderedBase64 = bitmapToBase64(renderedBmp, maxDim = 640, quality = 85)
                         renderedBmp.recycle()
 
                         val pass2Instruction = """
-                            You are performing a visual QA refinement pass.
                             IMAGE 1 is the target reference widget photo.
-                            IMAGE 2 is the current rendered preview of your HTML/SVG below.
+                            IMAGE 2 is the rendered preview of the HTML/SVG below.
 
                             CURRENT CONFIG:
                             aspectRatio: "${pass1Config.aspectRatio}"
@@ -1311,15 +1415,9 @@ class MainActivity : AppCompatActivity() {
                             html:
                             ${pass1Config.html}
 
-                            Compare IMAGE 2 against IMAGE 1 carefully. Fix EVERY visual discrepancy:
-                            - Background color/gradient mismatch
-                            - Wrong font size, weight, spacing, or text alignment
-                            - Missing, distorted, or poorly positioned SVG icons/rings/hands
-                            - Clipped edges, wrong padding, or wrong aspectRatio/radius
-
-                            Return ONLY raw JSON (no markdown) with keys:
-                            "aspectRatio", "radius", "quickAction", "html".
-                            Keep all live placeholders ({{TIME}}, {{DATE}}, {{BATTERY}}, {{HOUR_DEG}}, {{MIN_DEG}}, etc.) intact. No external URLs or fonts.
+                            Fix every visual mismatch between IMAGE 2 and IMAGE 1 (colors, gradients, font sizes/alignment, spacing, SVG icons, aspectRatio, radius).
+                            Return ONLY raw JSON with keys: "aspectRatio", "radius", "quickAction", "html".
+                            Keep all live placeholders intact. No external URLs or fonts.
                         """.trimIndent()
 
                         val pass2Parts = JSONArray()
@@ -1333,27 +1431,33 @@ class MainActivity : AppCompatActivity() {
                                 "generationConfig",
                                 JSONObject()
                                     .put("temperature", 0.1)
+                                    .put("maxOutputTokens", 3500)
                                     .put("responseMimeType", "application/json")
                             )
 
-                        val pass2Raw = callGeminiWithRetry(apiKey, pass2Payload, expectArray = false)
+                        val pass2Raw = callGeminiWithRetry(
+                            apiKey,
+                            pass2Payload,
+                            expectArray = false,
+                            models = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
+                        )
                         finalConfig = WidgetPrefs.fromJson(JSONObject(pass2Raw)).copy(id = pass1Config.id)
                     }
                 } catch (_: Exception) {
-                    // Gracefully keep Pass 1 result if Pass 2 hits rate limit or timeout
                     finalConfig = pass1Config
                 }
 
                 runOnUiThread {
-                    pushUndoState()
-                    activeConfig = finalConfig
-                    updateActivePreview()
-                    WidgetPrefs.save(this, activeConfig)
+                    if (finalConfig != pass1Config) {
+                        activeConfig = finalConfig
+                        updateActivePreview()
+                        WidgetPrefs.save(this, activeConfig)
+                    }
                     btnClonePhoto.isEnabled = true
                     btnRegeneratePreview?.isEnabled = true
                     btnAiEditPreview?.isEnabled = true
                     btnClonePhoto.text = "📷 Clone Widget from Photo"
-                    Toast.makeText(this, "Cloned & refined! Tap + to save or ✨ AI Edit to tweak.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Cloned & polished! Tap + to save.", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -1366,6 +1470,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+
 
     private fun generate3DesignsWithAI() {
         val apiKey = BuildConfig.GEMINI_API_KEY.trim()
