@@ -1741,9 +1741,12 @@ class MainActivity : AppCompatActivity() {
             }
             "prompt" -> {
                 if (lastGeneratedPrompt.isNotBlank()) {
-                    etPrompt.setText(lastGeneratedPrompt)
-                    Toast.makeText(this, "Regenerating 3 fresh designs...", Toast.LENGTH_SHORT).show()
-                    generate3DesignsWithAI()
+                    if (currentVariants.isNotEmpty()) {
+                        regenerateSelectedDesign()
+                    } else {
+                        etPrompt.setText(lastGeneratedPrompt)
+                        generate3DesignsWithAI()
+                    }
                 } else {
                     Toast.makeText(this, "Enter a prompt and generate first.", Toast.LENGTH_SHORT).show()
                 }
@@ -1753,6 +1756,51 @@ class MainActivity : AppCompatActivity() {
                     generate3DesignsWithAI()
                 } else {
                     Toast.makeText(this, "Generate or clone a widget first to regenerate it.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun regenerateSelectedDesign() {
+        val apiKey = BuildConfig.GEMINI_API_KEY.trim()
+        if (apiKey.isEmpty()) {
+            Toast.makeText(this, "API key missing in GitHub Secrets.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val index = selectedVariantIndex
+        val current = activeConfig
+        val request = lastGeneratedPrompt
+
+        fun setBusy(busy: Boolean) {
+            btnGenerate.isEnabled = !busy
+            btnRegeneratePreview?.isEnabled = !busy
+            btnAiEditPreview?.isEnabled = !busy
+        }
+        setBusy(true)
+        showPreviewLoading("↻ Redesigning this widget", "Only the selected design changes", 25)
+
+        thread {
+            try {
+                val fresh = WidgetDesigner.redesign(this, request, current.aspectRatio, current) { payload ->
+                    callGeminiWithRetry(apiKey, payload)
+                }.copy(bgPhotoPath = current.bgPhotoPath, alpha = current.alpha, stylePreset = current.stylePreset)
+
+                runOnUiThread {
+                    hidePreviewLoading()
+                    pushUndoState()
+                    currentVariants = currentVariants.mapIndexed { i, c -> if (i == index) fresh else c }
+                    selectedVariantIndex = index
+                    activeConfig = fresh
+                    updateSizeSelectorUI()
+                    updateActivePreview()
+                    renderVariantStrip()
+                    setBusy(false)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    hidePreviewLoading()
+                    Toast.makeText(this, "AI Error: ${e.message}", Toast.LENGTH_LONG).show()
+                    setBusy(false)
                 }
             }
         }
@@ -2114,7 +2162,7 @@ class MainActivity : AppCompatActivity() {
         thread {
             try {
                 val designs = WidgetDesigner.design(this, userPrompt, activeConfig.aspectRatio) { payload ->
-                    callGeminiWithRetry(apiKey, payload)
+                    callGeminiWithRetry(apiKey, payload, expectArray = payload.toString().contains("JSON array"))
                 }
 
                 runOnUiThread {
