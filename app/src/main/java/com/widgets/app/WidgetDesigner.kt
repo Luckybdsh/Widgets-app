@@ -10,7 +10,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-/** Designs widgets one per request, then lets the model review a real render of each. */
+/** First run: 3 parallel drafts and 1 shared visual review. Regenerate: 1 request. */
 object WidgetDesigner {
 
     private val STYLES = listOf(
@@ -31,9 +31,8 @@ object WidgetDesigner {
             thread {
                 try {
                     val brief = brief(request, aspect, style)
-                    val draft = parse(ask(payload(brief, null)), aspect)
+                    val draft = parse(ask(payload(brief, emptyList())), aspect)
                     results[i] = draft
-                    results[i] = polish(context, brief, draft, aspect, ask)
                 } catch (e: Exception) {
                     errors[i] = e
                 }
@@ -42,7 +41,22 @@ object WidgetDesigner {
 
         val designs = results.filterNotNull()
         if (designs.isEmpty()) throw errors.filterNotNull().firstOrNull() ?: Exception("No design returned")
-        return designs
+        return review(context, request, aspect, designs, ask)
+    }
+
+    /** One new take on a single widget, informed by a render of the current one. */
+    fun redesign(
+        context: Context,
+        request: String,
+        aspect: String,
+        current: WidgetConfig,
+        ask: (JSONObject) -> String
+    ): WidgetConfig {
+        val png = render(context, current.copy(aspectRatio = aspect, bgPhotoPath = "", alpha = 255))
+        val text = brief(request, aspect, "A clearly different layout and palette from the current widget.") +
+            "\n\nThe user rejected the current widget" + (if (png != null) " (shown in the image)" else "") +
+            ". Fix its weaknesses and do not repeat its composition. Current HTML:\n" + current.html
+        return parse(ask(payload(text, listOfNotNull(png))), aspect)
     }
 
     private fun brief(request: String, aspect: String, style: String): String {
@@ -74,10 +88,10 @@ object WidgetDesigner {
         """.trimIndent()
     }
 
-    private fun payload(text: String, pngBase64: String?): JSONObject {
+    private fun payload(text: String, images: List<String>): JSONObject {
         val parts = JSONArray()
-        if (pngBase64 != null) {
-            parts.put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/png").put("data", pngBase64)))
+        for (png in images) {
+            parts.put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/png").put("data", png)))
         }
         parts.put(JSONObject().put("text", text))
         return JSONObject()
@@ -91,36 +105,45 @@ object WidgetDesigner {
         return WidgetPrefs.fromJson(json.put("aspectRatio", aspect).put("id", ""))
     }
 
-    private fun polish(
-        context: Context,
-        brief: String,
-        draft: WidgetConfig,
-        aspect: String,
-        ask: (JSONObject) -> String
-    ): WidgetConfig {
+    private fun render(context: Context, config: WidgetConfig): String? {
         val latch = CountDownLatch(1)
         var shot: Bitmap? = null
-        HtmlWidgetRenderer.renderToBitmap(context, draft) {
+        HtmlWidgetRenderer.renderToBitmap(context, config) {
             shot = it
             latch.countDown()
         }
         latch.await(10, TimeUnit.SECONDS)
-        val bitmap = shot ?: return draft
+        val bitmap = shot ?: return null
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
 
+    private fun review(
+        context: Context,
+        request: String,
+        aspect: String,
+        drafts: List<WidgetConfig>,
+        ask: (JSONObject) -> String
+    ): List<WidgetConfig> {
         return try {
-            val out = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            val png = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-            val review = """
-                $brief
-
-                The image is the real render of the HTML below. Check for clipped or overlapping text, content off the canvas, large empty areas, tiny text, low contrast and weak hierarchy. Fix every problem and return the full JSON object again.
-
-                ${draft.html}
-            """.trimIndent()
-            parse(ask(payload(review, png)), aspect)
+            val images = drafts.map { render(context, it) ?: return drafts }
+            val htmls = drafts.mapIndexed { i, d -> "WIDGET ${i + 1}:\n${d.html}" }.joinToString("\n\n")
+            val text = brief(request, aspect, "Keep each widget's own style.") +
+                "\n\nThe ${drafts.size} images are real renders of the widgets below, in order. " +
+                "Fix clipped or overlapping text, content off the canvas, empty areas, tiny text and low contrast. " +
+                "Ignore the single-object instruction above: return ONLY a JSON array with one object per widget, same order.\n\n" +
+                htmls
+            val array = JSONArray(ask(payload(text, images)))
+            drafts.mapIndexed { i, draft ->
+                try {
+                    parse(array.getJSONObject(i).toString(), aspect)
+                } catch (_: Exception) {
+                    draft
+                }
+            }
         } catch (_: Exception) {
-            draft
+            drafts
         }
     }
 }
