@@ -27,17 +27,7 @@ jobs:
       - name: Build Debug APK
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: |
-          set +e
-          gradle assembleDebug 2>&1 | tee "$RUNNER_TEMP/build.log"
-          code=${PIPESTATUS[0]}
-          if [ "$code" -ne 0 ]; then
-            grep -E "(^e: |error:|FAILED|What went wrong|Execution failed|not found|No resource|failed to compile|AAPT)" "$RUNNER_TEMP/build.log" | head -60 | while IFS= read -r line; do
-              clean=$(printf '%s' "$line" | tr '\r' ' ' | sed 's/%/%25/g' | cut -c1-500)
-              echo "::error title=Build diagnostic::$clean"
-            done
-          fi
-          exit $code
+        run: gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
