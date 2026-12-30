@@ -28,7 +28,6 @@ import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
-import java.util.concurrent.atomic.AtomicBoolean
 
 data class Hotspot(
     val action: String, // "clock", "weather", "battery", "bluetooth", "calendar", "music", "wifi", "torch", "sound", "settings"
@@ -539,6 +538,8 @@ object HtmlWidgetRenderer {
         val bgAlphaCss = String.format(Locale.US, "%.2f", effectiveBgAlpha)
         val liveBody = injectLiveValues(context, config.html)
 
+        val token = "r${renderCounter.incrementAndGet()}"
+
         val fullDoc = """
             <!DOCTYPE html>
             <html>
@@ -620,7 +621,7 @@ object HtmlWidgetRenderer {
                     requestAnimationFrame(function() {
                       requestAnimationFrame(function() {
                         if (window.AndroidBridge && window.AndroidBridge.onReady) {
-                          window.AndroidBridge.onReady();
+                          window.AndroidBridge.onReady('$token');
                         }
                       });
                     });
@@ -637,13 +638,54 @@ object HtmlWidgetRenderer {
             </html>
         """.trimIndent()
 
+        val task = RenderTask(context, fullDoc, w, h, config, token, onReady)
+
         mainHandler.post {
-            try {
-                val webView = WebView(context.applicationContext)
-                webView.setBackgroundColor(Color.TRANSPARENT)
-                webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-                webView.setInitialScale(100)
-                webView.settings.apply {
+            pendingTasks.addLast(task)
+            pumpQueue()
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Serialised render queue
+    //
+    // Rendering a widget means rasterising an HTML page through a WebView on
+    // the UI thread and then applying frame effects. Kicking off many of those
+    // at once (live preview + library grid + explore grid) blocked the main
+    // thread for several seconds and produced "App not responding" dialogs.
+    //
+    // Every request is now queued and executed one at a time through a single
+    // reused WebView, so the UI thread always gets a chance to breathe.
+    // -----------------------------------------------------------------------
+    private class RenderTask(
+        val context: Context,
+        val doc: String,
+        val w: Int,
+        val h: Int,
+        val config: WidgetConfig,
+        val token: String,
+        val onReady: (Bitmap) -> Unit
+    )
+
+    private val renderCounter = java.util.concurrent.atomic.AtomicLong(0L)
+    private val pendingTasks = java.util.ArrayDeque<RenderTask>()
+    private var activeTask: RenderTask? = null
+    private var sharedWebView: WebView? = null
+    private var taskDelivered = false
+    private var timeoutRunnable: Runnable? = null
+
+    private const val RENDER_TIMEOUT_MS = 6000L
+    private const val PAGE_SETTLE_MS = 900L
+    private const val FIRST_WEBVIEW_DELAY_MS = 180L
+
+    /** Creates the reusable WebView, or returns null when no provider is available. */
+    private fun createWebView(context: Context): WebView? {
+        return try {
+            WebView(context.applicationContext).apply {
+                setBackgroundColor(Color.TRANSPARENT)
+                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                setInitialScale(100)
+                settings.apply {
                     javaScriptEnabled = true
                     allowFileAccess = true
                     blockNetworkLoads = false
@@ -652,50 +694,120 @@ object HtmlWidgetRenderer {
                     loadWithOverviewMode = false
                     textZoom = 100
                 }
-
-                webView.measure(
-                    View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)
-                )
-                webView.layout(0, 0, w, h)
-
-                val delivered = AtomicBoolean(false)
-                fun snapBitmap() {
-                    if (!delivered.compareAndSet(false, true)) return
-                    try {
-                        val rawBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                        val rawCanvas = Canvas(rawBmp)
-                        webView.draw(rawCanvas)
-
-                        val finalBmp = applyFrameEffects(rawBmp, config)
-                        rawBmp.recycle()
-                        webView.removeJavascriptInterface("AndroidBridge")
-                        webView.destroy()
-                        onReady(finalBmp)
-                    } catch (_: Exception) {
-                        onReady(Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888))
-                    }
-                }
-
-                webView.addJavascriptInterface(object {
+                addJavascriptInterface(object {
                     @JavascriptInterface
-                    fun onReady() {
-                        mainHandler.post { snapBitmap() }
+                    fun onReady(renderToken: String) {
+                        mainHandler.post { deliverCurrent(renderToken) }
                     }
                 }, "AndroidBridge")
-
-                webView.webViewClient = object : WebViewClient() {
+                webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
-                        mainHandler.postDelayed({ snapBitmap() }, 1200L)
+                        mainHandler.postDelayed({ deliverCurrent(activeTask?.token) }, PAGE_SETTLE_MS)
                     }
                 }
-
-                mainHandler.postDelayed({ snapBitmap() }, 3500L)
-                webView.loadDataWithBaseURL("file:///android_asset/", fullDoc, "text/html", "UTF-8", null)
-            } catch (_: Exception) {
-                onReady(Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888))
             }
+        } catch (_: Throwable) {
+            null
         }
+    }
+
+    /** Starts the next queued render (main thread only). */
+    private fun pumpQueue() {
+        if (activeTask != null) return
+        val task = pendingTasks.pollFirst() ?: return
+        activeTask = task
+        taskDelivered = false
+
+        val existing = sharedWebView
+        if (existing != null) {
+            startTask(task, existing)
+            return
+        }
+
+        // The very first WebView spins up the Chromium provider, which can block
+        // the UI thread for a moment. Let the first frame land before that.
+        mainHandler.postDelayed({
+            if (activeTask !== task) return@postDelayed
+            val web = createWebView(task.context)
+            sharedWebView = web
+            if (web == null) {
+                deliverBlank(task)
+            } else {
+                startTask(task, web)
+            }
+        }, FIRST_WEBVIEW_DELAY_MS)
+    }
+
+    /** Loads the document into the shared WebView and arms the timeout. */
+    private fun startTask(task: RenderTask, web: WebView) {
+        try {
+            web.measure(
+                View.MeasureSpec.makeMeasureSpec(task.w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(task.h, View.MeasureSpec.EXACTLY)
+            )
+            web.layout(0, 0, task.w, task.h)
+        } catch (_: Throwable) {
+        }
+
+        timeoutRunnable = Runnable { deliverCurrent(task.token) }
+        mainHandler.postDelayed(timeoutRunnable!!, RENDER_TIMEOUT_MS)
+
+        try {
+            web.loadDataWithBaseURL("file:///android_asset/", task.doc, "text/html", "UTF-8", null)
+        } catch (_: Throwable) {
+            deliverCurrent(task.token)
+        }
+    }
+
+    /** Snapshots the loaded page and hands the finished bitmap back (main thread only). */
+    private fun deliverCurrent(expectedToken: String?) {
+        val task = activeTask ?: return
+        if (expectedToken != null && expectedToken != task.token) return
+        if (taskDelivered) return
+        taskDelivered = true
+        timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        timeoutRunnable = null
+
+        val raw = try {
+            Bitmap.createBitmap(task.w, task.h, Bitmap.Config.ARGB_8888)
+        } catch (_: Throwable) {
+            Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
+        try {
+            sharedWebView?.draw(Canvas(raw))
+        } catch (_: Throwable) {
+        }
+
+        // Frame effects (rounded corners, photo backdrop, border) are pure pixel
+        // work — keep them off the UI thread so the app stays responsive.
+        val cfg = task.config
+        Thread {
+            val finalBmp = try {
+                applyFrameEffects(raw, cfg)
+            } catch (_: Throwable) {
+                raw
+            }
+            if (finalBmp !== raw) {
+                try { raw.recycle() } catch (_: Throwable) { }
+            }
+            mainHandler.post {
+                try { task.onReady(finalBmp) } catch (_: Throwable) { }
+                activeTask = null
+                pumpQueue()
+            }
+        }.start()
+    }
+
+    /** Used when no WebView provider exists — never stalls the queue. */
+    private fun deliverBlank(task: RenderTask) {
+        val bmp = try {
+            Bitmap.createBitmap(task.w, task.h, Bitmap.Config.ARGB_8888)
+        } catch (_: Throwable) {
+            Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
+        try { task.onReady(bmp) } catch (_: Throwable) { }
+        activeTask = null
+        pumpQueue()
     }
 
     private fun applyFrameEffects(src: Bitmap, config: WidgetConfig): Bitmap {

@@ -18,8 +18,9 @@
         <item name="colorOnSurfaceVariant">@color/aurora_text_sub</item>
         <item name="colorOutline">@color/aurora_stroke</item>
         <item name="android:windowBackground">@drawable/bg_aurora</item>
-        <item name="android:statusBarColor">@color/aurora_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@color/aurora_bg</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="alertDialogTheme">@style/Theme.Widgets.Dialog</item>
         <item name="bottomSheetDialogTheme">@style/Theme.Widgets.BottomSheet</item>

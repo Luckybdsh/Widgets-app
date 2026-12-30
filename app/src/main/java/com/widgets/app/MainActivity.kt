@@ -86,6 +86,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navExploreTab: LinearLayout
     private lateinit var navSettingsTab: LinearLayout
 
+    private var exploreLoading = false
+    private var exploreLoaded = false
     private var btnRegeneratePreview: View? = null
     private var btnAiEditPreview: TextView? = null
     private var btnUndoPreview: View? = null
@@ -526,7 +528,7 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             thumbBox.addView(img)
-            HtmlWidgetRenderer.renderToBitmap(this, config) { bmp -> img.setImageBitmap(bmp) }
+            HtmlWidgetRenderer.renderToBitmap(this, config, thumbWidth(config), thumbHeight(config)) { bmp -> img.setImageBitmap(bmp) }
 
             val label = UiKit.text(
                 this,
@@ -749,7 +751,9 @@ class MainActivity : AppCompatActivity() {
     private fun setupTabbedRootLayout() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiKit.drawable(this@MainActivity, R.drawable.bg_aurora)
+            // The aurora is painted once by the window background (see Theme.Widgets);
+            // keeping this layer transparent avoids a full-screen overdraw.
+            background = Color.TRANSPARENT
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -1001,6 +1005,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun populateExploreTemplates(forceRefresh: Boolean = false) {
+        // Re-entering the Explore tab must not tear the grid down and re-render
+        // every template (each render is a full WebView rasterisation).
+        if (!forceRefresh) {
+            if (exploreLoading) return   // a fetch is already in flight
+            if (exploreLoaded) return    // the grid is already on screen
+        }
+
+        exploreLoading = true
         exploreContainer.removeAllViews()
 
         val loader = LinearLayout(this).apply {
@@ -1020,6 +1032,8 @@ class MainActivity : AppCompatActivity() {
 
         ExploreWidgets.fetchAll(forceRefresh) { templates ->
             runOnUiThread {
+                exploreLoading = false
+                exploreLoaded = templates.isNotEmpty()
                 exploreContainer.removeAllViews()
 
                 if (templates.isEmpty()) {
@@ -1088,7 +1102,7 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                     card.addView(img)
-                    HtmlWidgetRenderer.renderToBitmap(this, tpl) { bmp -> img.setImageBitmap(bmp) }
+                    HtmlWidgetRenderer.renderToBitmap(this, tpl, thumbWidth(tpl), thumbHeight(tpl)) { bmp -> img.setImageBitmap(bmp) }
 
                     val indexChip = UiKit.text(
                         this,
@@ -1316,7 +1330,7 @@ class MainActivity : AppCompatActivity() {
         views.forEachIndexed { idx, view -> view.visibility = if (idx == tabIndex) View.VISIBLE else View.GONE }
 
         if (tabIndex == 1) refreshLibraryUI()
-        if (tabIndex == 2) populateExploreTemplates(forceRefresh = true)
+        if (tabIndex == 2) populateExploreTemplates(forceRefresh = false)
 
         val tabs = listOf(navStudioTab, navLibraryTab, navExploreTab, navSettingsTab)
         fun tabBg(active: Boolean) = UiKit.pressable(
@@ -2056,7 +2070,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         card.addView(img)
-        HtmlWidgetRenderer.renderToBitmap(this, item) { bmp -> img.setImageBitmap(bmp) }
+        HtmlWidgetRenderer.renderToBitmap(this, item, thumbWidth(item), thumbHeight(item)) { bmp -> img.setImageBitmap(bmp) }
 
         val btnShare = UiKit.iconButton(
             this, R.drawable.ic_share, 32f, UiKit.color("#E0E7FF"),
@@ -2113,6 +2127,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
         Toast.makeText(this, "Long-press your Home Screen -> Widgets -> add this app's widget.", Toast.LENGTH_LONG).show()
+    }
+
+    /** Half-scale render target for grid thumbnails (keeps the design aspect ratio). */
+    private fun thumbWidth(config: WidgetConfig): Int = when (config.aspectRatio) {
+        "square" -> 300
+        "tall" -> 250
+        else -> 400
+    }
+
+    private fun thumbHeight(config: WidgetConfig): Int = when (config.aspectRatio) {
+        "square" -> 300
+        "tall" -> 350
+        else -> 220
     }
 
     private fun updateActivePreview() {
