@@ -2242,7 +2242,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         dialog.setOnShowListener {
-            UiKit.staggerIn((0 until view.childCount).map { view.getChildAt(it) }, 35L)
+            val sheetRoot = view as? ViewGroup
+            if (sheetRoot != null) {
+                UiKit.staggerIn(
+                    (0 until sheetRoot.childCount).map { sheetRoot.getChildAt(it) },
+                    35L
+                )
+            }
         }
         dialog.show()
     }
