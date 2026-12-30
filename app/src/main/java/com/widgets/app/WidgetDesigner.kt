@@ -108,7 +108,7 @@ object WidgetDesigner {
     private fun render(context: Context, config: WidgetConfig): String? {
         val latch = CountDownLatch(1)
         var shot: Bitmap? = null
-        HtmlWidgetRenderer.renderToBitmap(context, config) {
+        HtmlWidgetRenderer.renderToBitmap(context, config, cacheable = false) {
             shot = it
             latch.countDown()
         }

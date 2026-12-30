@@ -26,7 +26,9 @@ import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
+import java.util.concurrent.Executors
 import java.util.*
 
 data class Hotspot(
@@ -111,6 +113,12 @@ object WidgetPrefs {
     private const val KEY_LIBRARY = "widget_library_json"
     private const val KEY_PENDING_PIN = "pending_pin_json"
     private const val KEY_TORCH_ON = "torch_is_on"
+
+    // The library JSON can be large. Parse it once per process and serve copies
+    // of the cached list so ordinary UI refreshes never re-parse it on the
+    // main thread. All writes go through saveLibrary(), which updates the cache.
+    @Volatile
+    private var cachedLibrary: List<WidgetConfig>? = null
 
     fun isTorchOn(context: Context): Boolean =
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getBoolean(KEY_TORCH_ON, false)
@@ -231,24 +239,36 @@ object WidgetPrefs {
         return try { fromJson(JSONObject(raw)) } catch (_: Exception) { null }
     }
 
+    fun isLibraryCached(): Boolean = cachedLibrary != null
+
+    @Synchronized
     fun loadLibrary(context: Context): MutableList<WidgetConfig> {
+        cachedLibrary?.let { return it.toMutableList() }
         val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_LIBRARY, null) ?: return mutableListOf()
+            .getString(KEY_LIBRARY, null)
+        if (raw == null) {
+            cachedLibrary = emptyList()
+            return mutableListOf()
+        }
         val list = mutableListOf<WidgetConfig>()
         try {
             val arr = JSONArray(raw)
             for (i in 0 until arr.length()) list.add(fromJson(arr.getJSONObject(i)))
         } catch (_: Exception) {}
+        cachedLibrary = list.toList()
         return list
     }
 
+    @Synchronized
     fun saveLibrary(context: Context, list: List<WidgetConfig>) {
+        cachedLibrary = list.toList()
         val arr = JSONArray()
         for (item in list) arr.put(toJson(item))
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit().putString(KEY_LIBRARY, arr.toString()).apply()
     }
 
+    @Synchronized
     fun addToLibrary(context: Context, config: WidgetConfig) {
         val list = loadLibrary(context)
         val idx = list.indexOfFirst { it.id == config.id }
@@ -260,6 +280,7 @@ object WidgetPrefs {
         saveLibrary(context, list)
     }
 
+    @Synchronized
     fun removeFromLibrary(context: Context, id: String) {
         val list = loadLibrary(context)
         list.removeAll { it.id == id }
@@ -268,7 +289,21 @@ object WidgetPrefs {
 }
 
 object HtmlWidgetRenderer {
+    const val PRIORITY_LOW = 0
+    const val PRIORITY_NORMAL = 1
+    const val PRIORITY_HIGH = 2
+
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    // Document preparation (live-value injection, Bluetooth/system lookups,
+    // template expansion and hashing) used to run synchronously inside every
+    // renderToBitmap() call. When a grid requested dozens of thumbnails that
+    // work blocked the UI thread in one burst and triggered ANRs. Preparation
+    // now happens on this small pool; only WebView load/draw stays on main.
+    private val renderPrepExecutor = Executors.newFixedThreadPool(3) { runnable ->
+        Thread(runnable, "WidgetRenderPrep").apply { isDaemon = true }
+    }
+    private val renderSequence = java.util.concurrent.atomic.AtomicLong(0L)
 
     data class BtInfo(val name: String, val battery: Int, val connected: Boolean)
     private data class BatteryInfo(val pct: Int, val statusLabel: String, val etaLabel: String)
@@ -427,86 +462,110 @@ object HtmlWidgetRenderer {
     }
 
     private fun injectLiveValues(context: Context, rawHtml: String): String {
-        val now = Date()
-        val cal = Calendar.getInstance()
-        val battery = getBatteryInfo(context)
-        val bt = getBluetoothInfo(context)
-        val (ramUsed, ramTotal, ramPct) = getRamInfo(context)
-        val (storageFree, storageTotal, storagePct) = getStorageInfo()
-        val nextAlarm = getNextAlarm(context)
-        val palette = getDynamicPalette(context)
+        if (!rawHtml.contains("{{")) return rawHtml
 
-        val time12 = SimpleDateFormat("hh:mm", Locale.getDefault()).format(now)
-        val time24 = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)
-        val hour = SimpleDateFormat("hh", Locale.getDefault()).format(now)
-        val minute = SimpleDateFormat("mm", Locale.getDefault()).format(now)
-        val ampm = SimpleDateFormat("a", Locale.getDefault()).format(now)
-        val dateStr = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now)
-        val dayStr = SimpleDateFormat("EEEE", Locale.getDefault()).format(now)
-        val dayShort = SimpleDateFormat("EEE", Locale.getDefault()).format(now).uppercase(Locale.getDefault())
-        val hourDeg = ((cal.get(Calendar.HOUR) + cal.get(Calendar.MINUTE) / 60f) * 30f).toInt()
-        val minDeg = (cal.get(Calendar.MINUTE) * 6f).toInt()
-        val hour12NoPad = SimpleDateFormat("h", Locale.getDefault()).format(now)
-        val hour24 = SimpleDateFormat("HH", Locale.getDefault()).format(now)
-        val h1 = hour.getOrNull(0)?.toString() ?: "0"
-        val h2 = hour.getOrNull(1)?.toString() ?: "0"
-        val m1 = minute.getOrNull(0)?.toString() ?: "0"
-        val m2 = minute.getOrNull(1)?.toString() ?: "0"
-        val monthUpper = SimpleDateFormat("MMMM", Locale.getDefault()).format(now).uppercase(Locale.getDefault())
-        val monthShort = SimpleDateFormat("MMM", Locale.getDefault()).format(now).uppercase(Locale.getDefault())
-        val dayNum = SimpleDateFormat("d", Locale.getDefault()).format(now)
-        val yearStr = SimpleDateFormat("yyyy", Locale.getDefault()).format(now)
+        val upper = rawHtml.uppercase(Locale.US)
+        val now = Date()
+        val cal = Calendar.getInstance().apply { time = now }
+        val values = HashMap<String, String>(48)
+
         val hourOfDay = cal.get(Calendar.HOUR_OF_DAY)
-        val greeting = when (hourOfDay) {
+        val minute = cal.get(Calendar.MINUTE)
+        var hour12 = cal.get(Calendar.HOUR)
+        if (hour12 == 0) hour12 = 12
+
+        val hour12Padded = String.format(Locale.US, "%02d", hour12)
+        val hour24Padded = String.format(Locale.US, "%02d", hourOfDay)
+        val minutePadded = String.format(Locale.US, "%02d", minute)
+
+        values["TIME"] = "$hour12Padded:$minutePadded"
+        values["TIME_12"] = values["TIME"]!!
+        values["TIME_24"] = "$hour24Padded:$minutePadded"
+        values["HOUR_12"] = hour12.toString()
+        values["HOUR_24"] = hour24Padded
+        values["HOUR"] = hour12Padded
+        values["MINUTE"] = minutePadded
+        values["MIN"] = minutePadded
+        values["H1"] = hour12Padded.getOrNull(0)?.toString() ?: "0"
+        values["H2"] = hour12Padded.getOrNull(1)?.toString() ?: "0"
+        values["M1"] = minutePadded.getOrNull(0)?.toString() ?: "0"
+        values["M2"] = minutePadded.getOrNull(1)?.toString() ?: "0"
+        values["DAY_NUM"] = cal.get(Calendar.DAY_OF_MONTH).toString()
+        values["YEAR"] = cal.get(Calendar.YEAR).toString()
+        values["HOUR_DEG"] = (((hour12 % 12) + minute / 60f) * 30f).toInt().toString()
+        values["MIN_DEG"] = (minute * 6).toString()
+        values["GREETING"] = when (hourOfDay) {
             in 5..11 -> "Good Morning"
             in 12..16 -> "Good Afternoon"
             in 17..20 -> "Good Evening"
             else -> "Good Night"
         }
 
-        var out = rawHtml
-            .replace("{{TIME}}", time12, ignoreCase = true)
-            .replace("{{TIME_12}}", time12, ignoreCase = true)
-            .replace("{{TIME_24}}", time24, ignoreCase = true)
-            .replace("{{HOUR_12}}", hour12NoPad, ignoreCase = true)
-            .replace("{{HOUR_24}}", hour24, ignoreCase = true)
-            .replace("{{HOUR}}", hour, ignoreCase = true)
-            .replace("{{MINUTE}}", minute, ignoreCase = true)
-            .replace("{{MIN}}", minute, ignoreCase = true)
-            .replace("{{AMPM}}", ampm, ignoreCase = true)
-            .replace("{{DATE}}", dateStr, ignoreCase = true)
-            .replace("{{DAY_SHORT}}", dayShort, ignoreCase = true)
-            .replace("{{DAY}}", dayStr, ignoreCase = true)
-            .replace("{{MONTH_SHORT}}", monthShort, ignoreCase = true)
-            .replace("{{MONTH}}", monthUpper, ignoreCase = true)
-            .replace("{{DAY_NUM}}", dayNum, ignoreCase = true)
-            .replace("{{YEAR}}", yearStr, ignoreCase = true)
-            .replace("{{GREETING}}", greeting, ignoreCase = true)
-            .replace("{{BATTERY}}", battery.pct.toString(), ignoreCase = true)
-            .replace("{{BATTERY_STATUS}}", battery.statusLabel, ignoreCase = true)
-            .replace("{{CHARGE_ETA}}", battery.etaLabel, ignoreCase = true)
-            .replace("{{BT_NAME}}", bt.name, ignoreCase = true)
-            .replace("{{BT_BATTERY}}", bt.battery.toString(), ignoreCase = true)
-            .replace("{{HOUR_DEG}}", hourDeg.toString(), ignoreCase = true)
-            .replace("{{MIN_DEG}}", minDeg.toString(), ignoreCase = true)
-            .replace("{{RAM_USED}}", ramUsed, ignoreCase = true)
-            .replace("{{RAM_TOTAL}}", ramTotal, ignoreCase = true)
-            .replace("{{RAM_PCT}}", ramPct.toString(), ignoreCase = true)
-            .replace("{{STORAGE_FREE}}", storageFree, ignoreCase = true)
-            .replace("{{STORAGE_TOTAL}}", storageTotal, ignoreCase = true)
-            .replace("{{STORAGE_PCT}}", storagePct.toString(), ignoreCase = true)
-            .replace("{{NEXT_ALARM}}", nextAlarm, ignoreCase = true)
-            .replace("{{H1}}", h1, ignoreCase = true)
-            .replace("{{H2}}", h2, ignoreCase = true)
-            .replace("{{M1}}", m1, ignoreCase = true)
-            .replace("{{M2}}", m2, ignoreCase = true)
-            .replace("{{ACCENT}}", palette.accent, ignoreCase = true)
-            .replace("{{SURFACE}}", palette.surface, ignoreCase = true)
-            .replace("{{ON_SURFACE}}", palette.onSurface, ignoreCase = true)
-            .replace("{{SURFACE_VARIANT}}", palette.surfaceVariant, ignoreCase = true)
+        if (upper.contains("{{AMPM}}")) {
+            values["AMPM"] = SimpleDateFormat("a", Locale.getDefault()).format(now)
+        }
 
-        out = Regex("\\{\\{[^}]+\\}\\}").replace(out, "")
-        return out
+        if (upper.contains("{{DATE}}") || upper.contains("{{DAY") || upper.contains("{{MONTH")) {
+            values["DATE"] = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now)
+            values["DAY"] = SimpleDateFormat("EEEE", Locale.getDefault()).format(now)
+            values["DAY_SHORT"] = SimpleDateFormat("EEE", Locale.getDefault()).format(now)
+                .uppercase(Locale.getDefault())
+            values["MONTH"] = SimpleDateFormat("MMMM", Locale.getDefault()).format(now)
+                .uppercase(Locale.getDefault())
+            values["MONTH_SHORT"] = SimpleDateFormat("MMM", Locale.getDefault()).format(now)
+                .uppercase(Locale.getDefault())
+        }
+
+        // Expensive Binder/system lookups are only performed when the widget
+        // actually references them. The previous implementation queried
+        // Bluetooth, RAM, storage and alarms for every single thumbnail.
+        if (upper.contains("BATTERY") || upper.contains("CHARGE_ETA")) {
+            val battery = getBatteryInfo(context)
+            values["BATTERY"] = battery.pct.toString()
+            values["BATTERY_STATUS"] = battery.statusLabel
+            values["CHARGE_ETA"] = battery.etaLabel
+        }
+
+        if (upper.contains("{{BT_")) {
+            val bt = getBluetoothInfo(context)
+            values["BT_NAME"] = bt.name
+            values["BT_BATTERY"] = bt.battery.toString()
+        }
+
+        if (upper.contains("{{RAM_")) {
+            val (ramUsed, ramTotal, ramPct) = getRamInfo(context)
+            values["RAM_USED"] = ramUsed
+            values["RAM_TOTAL"] = ramTotal
+            values["RAM_PCT"] = ramPct.toString()
+        }
+
+        if (upper.contains("{{STORAGE_")) {
+            val (storageFree, storageTotal, storagePct) = getStorageInfo()
+            values["STORAGE_FREE"] = storageFree
+            values["STORAGE_TOTAL"] = storageTotal
+            values["STORAGE_PCT"] = storagePct.toString()
+        }
+
+        if (upper.contains("{{NEXT_ALARM}}")) {
+            values["NEXT_ALARM"] = getNextAlarm(context)
+        }
+
+        if (upper.contains("ACCENT") || upper.contains("SURFACE")) {
+            val palette = getDynamicPalette(context)
+            values["ACCENT"] = palette.accent
+            values["SURFACE"] = palette.surface
+            values["ON_SURFACE"] = palette.onSurface
+            values["SURFACE_VARIANT"] = palette.surfaceVariant
+        }
+
+        // One pass replaces every known token and drops unknown {{...}} tokens,
+        // instead of running ~40 full-string replacements per render.
+        val tokenRegex = Regex("\\{\\{[^}]+}}")
+        return tokenRegex.replace(rawHtml) { match ->
+            val key = match.value.substring(2, match.value.length - 2)
+                .trim().uppercase(Locale.US)
+            values[key] ?: ""
+        }
     }
 
     fun renderToBitmap(
@@ -514,8 +573,87 @@ object HtmlWidgetRenderer {
         config: WidgetConfig,
         targetW: Int = 0,
         targetH: Int = 0,
+        priority: Int = PRIORITY_NORMAL,
+        cacheable: Boolean = true,
+        timeoutMs: Long = 0L,
+        tag: String? = null,
         onReady: (Bitmap) -> Unit
     ) {
+        val token = "r${renderCounter.incrementAndGet()}"
+        val sequence = renderSequence.incrementAndGet()
+        val effectiveTimeoutMs = when {
+            timeoutMs > 0L -> timeoutMs
+            priority <= PRIORITY_LOW -> 3000L
+            priority >= PRIORITY_HIGH -> 6000L
+            else -> 5000L
+        }
+        val appContext = context.applicationContext
+        val fallbackSize = fallbackBitmapSize(config, targetW, targetH)
+
+        // Return immediately. Potentially expensive preparation (system/Binder
+        // lookups, regex work and hashing) runs on WidgetRenderPrep threads;
+        // the finished task is then handed to the serialised main-thread queue.
+        renderPrepExecutor.execute {
+            val task = try {
+                buildRenderTask(
+                    appContext,
+                    config,
+                    targetW,
+                    targetH,
+                    token,
+                    sequence,
+                    priority,
+                    cacheable,
+                    effectiveTimeoutMs,
+                    tag,
+                    onReady
+                )
+            } catch (_: Throwable) {
+                null
+            }
+            mainHandler.post {
+                if (task != null) {
+                    enqueueTask(task)
+                } else {
+                    val bmp = try {
+                        Bitmap.createBitmap(
+                            fallbackSize.first,
+                            fallbackSize.second,
+                            Bitmap.Config.ARGB_8888
+                        )
+                    } catch (_: Throwable) {
+                        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                    }
+                    try { onReady(bmp) } catch (_: Throwable) { }
+                }
+            }
+        }
+    }
+
+    private fun fallbackBitmapSize(config: WidgetConfig, targetW: Int, targetH: Int): Pair<Int, Int> {
+        val (designW, designH) = when (config.aspectRatio) {
+            "square" -> 600 to 600
+            "tall" -> 500 to 700
+            else -> 800 to 440
+        }
+        val w = if (targetW > 0) targetW.coerceIn(280, 1120) else designW
+        val h = if (targetH > 0) targetH.coerceIn(200, 1120) else designH
+        return w to h
+    }
+
+    private fun buildRenderTask(
+        context: Context,
+        config: WidgetConfig,
+        targetW: Int,
+        targetH: Int,
+        token: String,
+        sequence: Long,
+        priority: Int,
+        cacheable: Boolean,
+        timeoutMs: Long,
+        tag: String?,
+        onReady: (Bitmap) -> Unit
+    ): RenderTask {
         val (designW, designH) = when (config.aspectRatio) {
             "square" -> 600 to 600
             "tall" -> 500 to 700
@@ -533,12 +671,17 @@ object HtmlWidgetRenderer {
         val stageHCss = String.format(Locale.US, "%.2f", stageH)
         val scaleCss = String.format(Locale.US, "%.4f", scale)
 
-        val hasBgPhoto = config.bgPhotoPath.isNotBlank() && File(config.bgPhotoPath).exists()
+        val bgFile = if (config.bgPhotoPath.isNotBlank()) File(config.bgPhotoPath) else null
+        val hasBgPhoto = bgFile?.exists() == true
+        val fontWaitMs = when (priority) {
+            PRIORITY_LOW -> 350
+            PRIORITY_HIGH -> 900
+            else -> 600
+        }
         val effectiveBgAlpha = if (hasBgPhoto) 0.45f else (config.alpha.coerceIn(0, 255) / 255f)
         val bgAlphaCss = String.format(Locale.US, "%.2f", effectiveBgAlpha)
         val liveBody = injectLiveValues(context, config.html)
 
-        val token = "r${renderCounter.incrementAndGet()}"
 
         val fullDoc = """
             <!DOCTYPE html>
@@ -548,7 +691,7 @@ object HtmlWidgetRenderer {
               <meta name="viewport" content="width=$w, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
               <style>
                 $BUNDLED_FONT_CSS
-                * { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+                * { box-sizing: border-box; -webkit-font-smoothing: antialiased; animation: none !important; transition: none !important; }
                 html, body {
                   width: ${w}px;
                   height: ${h}px;
@@ -617,7 +760,10 @@ object HtmlWidgetRenderer {
                     if (!applyBgAlpha(first)) applyBgAlpha(stage);
                   }
 
+                  var signalled = false;
                   function signalReady() {
+                    if (signalled) return;
+                    signalled = true;
                     requestAnimationFrame(function() {
                       requestAnimationFrame(function() {
                         if (window.AndroidBridge && window.AndroidBridge.onReady) {
@@ -627,6 +773,7 @@ object HtmlWidgetRenderer {
                     });
                   }
 
+                  setTimeout(signalReady, $fontWaitMs);
                   if (document.fonts && document.fonts.ready) {
                     document.fonts.ready.then(signalReady, signalReady);
                   } else {
@@ -638,21 +785,36 @@ object HtmlWidgetRenderer {
             </html>
         """.trimIndent()
 
-        // The document already contains the live values for this minute. Keying
-        // by its hash (plus size and frame settings) lets repeated previews and
-        // rebuilt grids reuse the finished bitmap instead of rasterising again.
-        val cacheKey = "${w}x$h|${config.radius}|${config.stylePreset}|${config.bgPhotoPath}|${fullDoc.hashCode()}"
-        val task = RenderTask(context, fullDoc, w, h, config, token, cacheKey, onReady)
-
-        mainHandler.post {
-            val cached = renderCache[cacheKey]
-            if (cached != null && !cached.isRecycled) {
-                try { onReady(cached) } catch (_: Throwable) { }
-                return@post
+        val cacheKey = if (cacheable) {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(liveBody.toByteArray(Charsets.UTF_8))
+            val liveHash = digest.joinToString("") { "%02x".format(it) }
+            val bgStamp = if (hasBgPhoto && bgFile != null) {
+                "${bgFile.length()}:${bgFile.lastModified()}"
+            } else {
+                "none"
             }
-            pendingTasks.addLast(task)
-            pumpQueue()
+            val nightMask = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            val densityDpi = context.resources.displayMetrics.densityDpi
+            "$w" + "x$h|$nightMask|$densityDpi|${config.alpha}|${config.radius}|${config.stylePreset}|$bgStamp|$liveHash"
+        } else {
+            null
         }
+
+        return RenderTask(
+            context,
+            fullDoc,
+            w,
+            h,
+            config,
+            token,
+            cacheKey,
+            priority,
+            timeoutMs,
+            sequence,
+            tag,
+            onReady
+        )
     }
 
     // -----------------------------------------------------------------------
@@ -666,6 +828,11 @@ object HtmlWidgetRenderer {
     // Every request is now queued and executed one at a time through a single
     // reused WebView, so the UI thread always gets a chance to breathe.
     // -----------------------------------------------------------------------
+    private class RenderCallback(
+        val tag: String?,
+        val callback: (Bitmap) -> Unit
+    )
+
     private class RenderTask(
         val context: Context,
         val doc: String,
@@ -673,21 +840,124 @@ object HtmlWidgetRenderer {
         val h: Int,
         val config: WidgetConfig,
         val token: String,
-        val cacheKey: String,
-        val onReady: (Bitmap) -> Unit
-    )
+        val cacheKey: String?,
+        var priority: Int,
+        val timeoutMs: Long,
+        val sequence: Long,
+        val tag: String?,
+        onReady: (Bitmap) -> Unit
+    ) {
+        val callbacks: MutableList<RenderCallback> = mutableListOf(RenderCallback(tag, onReady))
+        var visualFallback: Runnable? = null
+        var captureRequested: Boolean = false
+        var captureDone: Boolean = false
+    }
+
+    private val pendingTaskComparator = object : Comparator<RenderTask> {
+        override fun compare(left: RenderTask, right: RenderTask): Int {
+            if (left.priority != right.priority) {
+                return right.priority.compareTo(left.priority)
+            }
+            return left.sequence.compareTo(right.sequence)
+        }
+    }
 
     private val renderCounter = java.util.concurrent.atomic.AtomicLong(0L)
-    private val pendingTasks = java.util.ArrayDeque<RenderTask>()
+    private val pendingTasks = PriorityQueue<RenderTask>(11, pendingTaskComparator)
+    private val inFlightTasks = HashMap<String, RenderTask>()
     private var activeTask: RenderTask? = null
     private var sharedWebView: WebView? = null
     private var taskDelivered = false
     private var timeoutRunnable: Runnable? = null
     private val renderCache = LinkedHashMap<String, Bitmap>()
+    private var renderCachePixels = 0L
 
-    private const val RENDER_TIMEOUT_MS = 6000L
-    private const val PAGE_SETTLE_MS = 900L
-    private const val FIRST_WEBVIEW_DELAY_MS = 180L
+    private const val PAGE_SETTLE_MS = 500L
+    private const val FIRST_WEBVIEW_DELAY_MS = 450L
+    private const val VISUAL_STATE_FALLBACK_MS = 250L
+    private const val MAX_CACHE_ENTRIES = 24
+    private const val MAX_CACHE_PIXELS = 14_000_000L
+
+    private fun cachedBitmap(key: String): Bitmap? {
+        val bmp = renderCache[key] ?: return null
+        if (bmp.isRecycled) {
+            renderCache.remove(key)
+            renderCachePixels -= bmp.width.toLong() * bmp.height.toLong()
+            if (renderCachePixels < 0L) renderCachePixels = 0L
+            return null
+        }
+        return bmp
+    }
+
+    private fun storeCachedBitmap(key: String, bmp: Bitmap) {
+        if (bmp.isRecycled) return
+        renderCache.remove(key)?.let { old ->
+            renderCachePixels -= old.width.toLong() * old.height.toLong()
+        }
+        renderCache[key] = bmp
+        renderCachePixels += bmp.width.toLong() * bmp.height.toLong()
+        while (renderCache.isNotEmpty() &&
+            (renderCache.size > MAX_CACHE_ENTRIES || renderCachePixels > MAX_CACHE_PIXELS)
+        ) {
+            val eldest = renderCache.entries.first()
+            renderCache.remove(eldest.key)
+            renderCachePixels -= eldest.value.width.toLong() * eldest.value.height.toLong()
+        }
+        if (renderCachePixels < 0L) renderCachePixels = 0L
+    }
+
+    /** Main-thread only. Serves cache hits and coalesces duplicate in-flight work. */
+    private fun enqueueTask(task: RenderTask) {
+        val key = task.cacheKey
+        if (key != null) {
+            val cached = cachedBitmap(key)
+            if (cached != null) {
+                task.callbacks.forEach { entry ->
+                    try { entry.callback(cached) } catch (_: Throwable) { }
+                }
+                return
+            }
+
+            val existing = inFlightTasks[key]
+            if (existing != null && (existing === activeTask || pendingTasks.contains(existing))) {
+                if (existing.priority < task.priority && pendingTasks.remove(existing)) {
+                    existing.priority = task.priority
+                    pendingTasks.add(existing)
+                }
+                existing.callbacks.addAll(task.callbacks)
+                return
+            }
+            inFlightTasks[key] = task
+        }
+
+        pendingTasks.add(task)
+        pumpQueue()
+    }
+
+    /**
+     * Drops queued thumbnail callbacks for one rebuilt grid/variant strip.
+     * Work already being prepared or rendered is allowed to finish, but stale
+     * queued renders for detached ImageViews no longer consume the serial
+     * WebView queue. Other tabs' thumbnails are untouched; if a coalesced task
+     * also serves another tag, only this tag's callback is removed.
+     */
+    fun cancelPendingLowPriority(tag: String? = null) {
+        mainHandler.post {
+            val stale = mutableListOf<RenderTask>()
+            pendingTasks.forEach { task ->
+                if (task.priority <= PRIORITY_LOW) {
+                    task.callbacks.removeAll { entry -> tag == null || entry.tag == tag }
+                    if (task.callbacks.isEmpty()) stale.add(task)
+                }
+            }
+            stale.forEach { task ->
+                task.cacheKey?.let { key ->
+                    if (inFlightTasks[key] === task) inFlightTasks.remove(key)
+                }
+                pendingTasks.remove(task)
+            }
+        }
+    }
 
     /** Creates the reusable WebView, or returns null when no provider is available. */
     private fun createWebView(context: Context): WebView? {
@@ -728,7 +998,7 @@ object HtmlWidgetRenderer {
     /** Starts the next queued render (main thread only). */
     private fun pumpQueue() {
         if (activeTask != null) return
-        val task = pendingTasks.pollFirst() ?: return
+        val task = pendingTasks.poll() ?: return
         activeTask = task
         taskDelivered = false
 
@@ -739,7 +1009,8 @@ object HtmlWidgetRenderer {
         }
 
         // The very first WebView spins up the Chromium provider, which can block
-        // the UI thread for a moment. Let the first frame land before that.
+        // the UI thread for a moment. Give the activity time to draw its first
+        // frame before paying that cost.
         mainHandler.postDelayed({
             if (activeTask !== task) return@postDelayed
             val web = createWebView(task.context)
@@ -763,8 +1034,14 @@ object HtmlWidgetRenderer {
         } catch (_: Throwable) {
         }
 
-        timeoutRunnable = Runnable { deliverCurrent(task.token) }
-        mainHandler.postDelayed(timeoutRunnable!!, RENDER_TIMEOUT_MS)
+        val timeout = Runnable { deliverCurrent(task.token) }
+        timeoutRunnable = timeout
+        mainHandler.postDelayed(timeout, task.timeoutMs)
+
+        try {
+            web.onResume()
+        } catch (_: Throwable) {
+        }
 
         try {
             web.loadDataWithBaseURL("file:///android_asset/", task.doc, "text/html", "UTF-8", null)
@@ -773,7 +1050,12 @@ object HtmlWidgetRenderer {
         }
     }
 
-    /** Snapshots the loaded page and hands the finished bitmap back (main thread only). */
+    /**
+     * Marks the active page ready and asks WebView to tell us when its visual
+     * state has been committed. Drawing before that commit is what can force a
+     * long synchronous raster/blank frame on the UI thread. A short fallback
+     * keeps detached/provider-rendered WebViews from ever stalling the queue.
+     */
     private fun deliverCurrent(expectedToken: String?) {
         val task = activeTask ?: return
         if (expectedToken != null && expectedToken != task.token) return
@@ -781,6 +1063,40 @@ object HtmlWidgetRenderer {
         taskDelivered = true
         timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
         timeoutRunnable = null
+        requestCapture(task)
+    }
+
+    private fun requestCapture(task: RenderTask) {
+        if (task.captureRequested) return
+        task.captureRequested = true
+
+        val fallback = Runnable { captureCurrent(task) }
+        task.visualFallback = fallback
+        mainHandler.postDelayed(fallback, VISUAL_STATE_FALLBACK_MS)
+
+        val web = sharedWebView
+        if (web == null) {
+            captureCurrent(task)
+            return
+        }
+
+        try {
+            web.postVisualStateCallback(object : WebView.VisualStateCallback() {
+                override fun onComplete(view: WebView?) {
+                    mainHandler.post { captureCurrent(task) }
+                }
+            })
+        } catch (_: Throwable) {
+            captureCurrent(task)
+        }
+    }
+
+    /** Snapshots the committed page (main thread only). */
+    private fun captureCurrent(task: RenderTask) {
+        if (activeTask !== task || task.captureDone) return
+        task.captureDone = true
+        task.visualFallback?.let { mainHandler.removeCallbacks(it) }
+        task.visualFallback = null
 
         val raw = try {
             Bitmap.createBitmap(task.w, task.h, Bitmap.Config.ARGB_8888)
@@ -791,7 +1107,17 @@ object HtmlWidgetRenderer {
             sharedWebView?.draw(Canvas(raw))
         } catch (_: Throwable) {
         }
+        try {
+            // Stop timers/animations in the off-screen page between renders so
+            // it cannot consume CPU while the UI is doing something else.
+            sharedWebView?.onPause()
+        } catch (_: Throwable) {
+        }
 
+        finishRender(task, raw)
+    }
+
+    private fun finishRender(task: RenderTask, raw: Bitmap) {
         // Frame effects (rounded corners, photo backdrop, border) are pure pixel
         // work — keep them off the UI thread so the app stays responsive.
         val cfg = task.config
@@ -805,15 +1131,16 @@ object HtmlWidgetRenderer {
                 try { raw.recycle() } catch (_: Throwable) { }
             }
             mainHandler.post {
-                if (!finalBmp.isRecycled) {
-                    renderCache[task.cacheKey] = finalBmp
-                    while (renderCache.size > 24) {
-                        val eldestKey = renderCache.entries.first().key
-                        renderCache.remove(eldestKey)
-                    }
+                if (activeTask !== task) return@post
+                val key = task.cacheKey
+                if (key != null) {
+                    storeCachedBitmap(key, finalBmp)
+                    if (inFlightTasks[key] === task) inFlightTasks.remove(key)
                 }
-                try { task.onReady(finalBmp) } catch (_: Throwable) { }
                 activeTask = null
+                task.callbacks.forEach { entry ->
+                    try { entry.callback(finalBmp) } catch (_: Throwable) { }
+                }
                 pumpQueue()
             }
         }.start()
@@ -826,8 +1153,13 @@ object HtmlWidgetRenderer {
         } catch (_: Throwable) {
             Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         }
-        try { task.onReady(bmp) } catch (_: Throwable) { }
-        activeTask = null
+        task.cacheKey?.let { key ->
+            if (inFlightTasks[key] === task) inFlightTasks.remove(key)
+        }
+        if (activeTask === task) activeTask = null
+        task.callbacks.forEach { entry ->
+            try { entry.callback(bmp) } catch (_: Throwable) { }
+        }
         pumpQueue()
     }
 

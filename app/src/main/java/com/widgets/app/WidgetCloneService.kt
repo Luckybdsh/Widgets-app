@@ -302,7 +302,7 @@ class WidgetCloneService : Service() {
     private fun renderConfigSync(config: WidgetConfig): Bitmap? {
         val latch = CountDownLatch(1)
         var result: Bitmap? = null
-        HtmlWidgetRenderer.renderToBitmap(this, config) { bmp ->
+        HtmlWidgetRenderer.renderToBitmap(this, config, cacheable = false) { bmp ->
             result = bmp
             latch.countDown()
         }

@@ -90,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     private var exploreLoaded = false
     private var lastLibrarySnapshot: List<WidgetConfig>? = null
     private var libraryNeedsRefresh = true
+    private var libraryLoadInFlight = false
     private var btnRegeneratePreview: View? = null
     private var btnAiEditPreview: TextView? = null
     private var btnUndoPreview: View? = null
@@ -217,7 +218,16 @@ class MainActivity : AppCompatActivity() {
         updateActivePreview()
         // Library and Explore are built lazily when their tabs are first shown.
         // Rendering both hidden grids during startup was a major ANR source.
-        refreshLibraryUI()
+        // Even the saved-count badge is loaded off the main thread so startup
+        // never waits on parsing the persisted library JSON.
+        thread {
+            val savedCount = WidgetPrefs.loadLibrary(this@MainActivity).size
+            runOnUiThread {
+                if (::tvStatusBadge.isInitialized) {
+                    tvStatusBadge.text = "$savedCount Saved"
+                }
+            }
+        }
         selectTab(0)
 
         btnEditPencil.setOnClickListener { openEditorSheet() }
@@ -473,6 +483,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderVariantStrip() {
+        HtmlWidgetRenderer.cancelPendingLowPriority("variants")
         variantStripContainer.removeAllViews()
         if (currentVariants.isEmpty()) {
             variantStripContainer.visibility = View.GONE
@@ -531,7 +542,7 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             thumbBox.addView(img)
-            HtmlWidgetRenderer.renderToBitmap(this, config, thumbWidth(config), thumbHeight(config)) { bmp -> img.setImageBitmap(bmp) }
+            HtmlWidgetRenderer.renderToBitmap(this, config, thumbWidth(config), thumbHeight(config), priority = HtmlWidgetRenderer.PRIORITY_LOW, tag = "variants") { bmp -> img.setImageBitmap(bmp) }
 
             val label = UiKit.text(
                 this,
@@ -1016,6 +1027,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         exploreLoading = true
+        HtmlWidgetRenderer.cancelPendingLowPriority("explore")
         exploreContainer.removeAllViews()
 
         val loader = LinearLayout(this).apply {
@@ -1105,7 +1117,7 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                     card.addView(img)
-                    HtmlWidgetRenderer.renderToBitmap(this, tpl, thumbWidth(tpl), thumbHeight(tpl)) { bmp -> img.setImageBitmap(bmp) }
+                    HtmlWidgetRenderer.renderToBitmap(this, tpl, thumbWidth(tpl), thumbHeight(tpl), priority = HtmlWidgetRenderer.PRIORITY_LOW, tag = "explore") { bmp -> img.setImageBitmap(bmp) }
 
                     val indexChip = UiKit.text(
                         this,
@@ -1985,6 +1997,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshLibraryUI() {
         if (!::libraryContainer.isInitialized) return
+        if (!WidgetPrefs.isLibraryCached()) {
+            // Never parse the persisted library on the UI thread, even if the
+            // user opens Library before the startup preload has finished.
+            if (!libraryLoadInFlight) {
+                libraryLoadInFlight = true
+                thread {
+                    WidgetPrefs.loadLibrary(this@MainActivity)
+                    runOnUiThread {
+                        libraryLoadInFlight = false
+                        refreshLibraryUI()
+                    }
+                }
+            }
+            return
+        }
         val library = WidgetPrefs.loadLibrary(this)
         if (::tvStatusBadge.isInitialized) {
             tvStatusBadge.text = "${library.size} Saved"
@@ -2004,6 +2031,7 @@ class MainActivity : AppCompatActivity() {
         }
         lastLibrarySnapshot = snapshot
         libraryNeedsRefresh = false
+        HtmlWidgetRenderer.cancelPendingLowPriority("library")
         libraryContainer.removeAllViews()
 
         if (library.isEmpty()) {
@@ -2088,7 +2116,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         card.addView(img)
-        HtmlWidgetRenderer.renderToBitmap(this, item, thumbWidth(item), thumbHeight(item)) { bmp -> img.setImageBitmap(bmp) }
+        HtmlWidgetRenderer.renderToBitmap(this, item, thumbWidth(item), thumbHeight(item), priority = HtmlWidgetRenderer.PRIORITY_LOW, tag = "library") { bmp -> img.setImageBitmap(bmp) }
 
         val btnShare = UiKit.iconButton(
             this, R.drawable.ic_share, 32f, UiKit.color("#E0E7FF"),
@@ -2161,7 +2189,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateActivePreview() {
-        HtmlWidgetRenderer.renderToBitmap(this, activeConfig) { bmp ->
+        HtmlWidgetRenderer.renderToBitmap(
+            this,
+            activeConfig,
+            priority = HtmlWidgetRenderer.PRIORITY_HIGH
+        ) { bmp ->
             activeWidgetPreview.setImageBitmap(bmp)
         }
     }
@@ -2328,7 +2360,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderConfigSync(config: WidgetConfig): Bitmap? {
         val latch = CountDownLatch(1)
         var result: Bitmap? = null
-        HtmlWidgetRenderer.renderToBitmap(this, config) { bmp ->
+        HtmlWidgetRenderer.renderToBitmap(this, config, cacheable = false) { bmp ->
             result = bmp
             latch.countDown()
         }
