@@ -371,7 +371,7 @@ class MainActivity : AppCompatActivity() {
                         this@MainActivity,
                         UiKit.color("#CC1C233C"),
                         dp(999).toFloat(),
-                        1,
+                        1f,
                         UiKit.color("#3D476E")
                     ),
                     dp(999).toFloat(),
@@ -489,7 +489,7 @@ class MainActivity : AppCompatActivity() {
                         this@MainActivity,
                         Color.TRANSPARENT,
                         16f,
-                        if (isSelected) 1 else 0,
+                        if (isSelected) 1f else 0f,
                         UiKit.color("#66A78BFA")
                     ),
                     16f
@@ -513,7 +513,7 @@ class MainActivity : AppCompatActivity() {
                     this@MainActivity,
                     UiKit.color(if (isSelected) "#CC241E48" else "#CC13182B"),
                     14f,
-                    if (isSelected) 2 else 1,
+                    if (isSelected) 2f else 1f,
                     UiKit.color(if (isSelected) "#A78BFA" else "#343E63")
                 )
             }
@@ -822,7 +822,8 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
             isFillViewport = true
-            scrollbars = View.SCROLLBAR_NONE
+            setVerticalScrollBarEnabled(false)
+            setHorizontalScrollBarEnabled(false)
             visibility = View.GONE
         }
 
@@ -876,7 +877,7 @@ class MainActivity : AppCompatActivity() {
 
         val btnBackupLib = UiKit.pillButton(
             this, "Backup", R.drawable.ic_cloud,
-            UiKit.solid(this, UiKit.color("#CC1B2138"), 999f, 1, UiKit.color("#3B4569")),
+            UiKit.solid(this, UiKit.color("#CC1B2138"), 999f, 1f, UiKit.color("#3B4569")),
             UiKit.color("#E2E8FF"), 11.5f, 40f, 999f
         ) { backupLibraryAsUid() }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
@@ -915,7 +916,8 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
             isFillViewport = true
-            scrollbars = View.SCROLLBAR_NONE
+            setVerticalScrollBarEnabled(false)
+            setHorizontalScrollBarEnabled(false)
             visibility = View.GONE
         }
 
@@ -965,7 +967,7 @@ class MainActivity : AppCompatActivity() {
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(UiKit.color("#332372"), UiKit.color("#1E2C63"), UiKit.color("#10394D")),
                 24f,
-                1,
+                1f,
                 UiKit.color("#665E7BF5")
             )
             setPadding(dp(18), dp(16), dp(18), dp(16))
@@ -1093,7 +1095,7 @@ class MainActivity : AppCompatActivity() {
                         "DESIGN ${String.format(Locale.US, "%02d", index + 1)}",
                         9.5f, UiKit.color("#DDD6FE"), UiKit.Font.LABEL
                     ).apply {
-                        background = UiKit.solid(this@MainActivity, UiKit.color("#CC161B33"), 999f, 1, UiKit.color("#5C6366F1"))
+                        background = UiKit.solid(this@MainActivity, UiKit.color("#CC161B33"), 999f, 1f, UiKit.color("#5C6366F1"))
                         setPadding(dp(10), dp(5), dp(10), dp(5))
                         val lp = FrameLayout.LayoutParams(
                             FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -1112,7 +1114,7 @@ class MainActivity : AppCompatActivity() {
                             GradientDrawable.Orientation.TL_BR,
                             intArrayOf(UiKit.color("#10B981"), UiKit.color("#22D3EE")),
                             999f,
-                            1,
+                            1f,
                             UiKit.color("#66FFFFFF")
                         )
                     ) {
@@ -1140,7 +1142,8 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
             isFillViewport = true
-            scrollbars = View.SCROLLBAR_NONE
+            setVerticalScrollBarEnabled(false)
+            setHorizontalScrollBarEnabled(false)
             visibility = View.GONE
         }
 
@@ -1201,7 +1204,7 @@ class MainActivity : AppCompatActivity() {
                         GradientDrawable.Orientation.TL_BR,
                         intArrayOf(UiKit.color(accentHex), UiKit.blend(accentHex, "#000000", 0.35f)),
                         15f,
-                        1,
+                        1f,
                         UiKit.color("#55FFFFFF")
                     )
                     layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
@@ -1612,7 +1615,7 @@ class MainActivity : AppCompatActivity() {
         )
         wrapper.addView(activeWidgetPreview)
 
-        val glassCircle = UiKit.solid(this, UiKit.color("#D9181E36"), 999f, 1, UiKit.color("#66FFFFFF"))
+        val glassCircle = UiKit.solid(this, UiKit.color("#D9181E36"), 999f, 1f, UiKit.color("#66FFFFFF"))
 
         val btnUndo = makeActionBadge(R.drawable.ic_undo, glassCircle, UiKit.TEXT, 36).apply {
             val lp = FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.START)
@@ -1627,7 +1630,7 @@ class MainActivity : AppCompatActivity() {
         // Read-only AI Auto-Zones Pill
         val btnZones = UiKit.pillButton(
             this, "Zones", R.drawable.ic_target,
-            UiKit.solid(this, UiKit.color("#CC2B1B3B"), 999f, 1, UiKit.color("#884FB39B")),
+            UiKit.solid(this, UiKit.color("#CC2B1B3B"), 999f, 1f, UiKit.color("#884FB39B")),
             UiKit.color("#F1F5FF"), 11f, 34f, 999f
         ) {
             showAutoZonesSummary()
@@ -1650,7 +1653,7 @@ class MainActivity : AppCompatActivity() {
                 this,
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(UiKit.color("#6D28D9"), UiKit.color("#9333EA")),
-                999f, 1, UiKit.color("#88C4B5FD")
+                999f, 1f, UiKit.color("#88C4B5FD")
             ),
             Color.WHITE, 11.5f, 36f, 999f
         ) {
@@ -1683,7 +1686,7 @@ class MainActivity : AppCompatActivity() {
                 this,
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(UiKit.color("#10B981"), UiKit.color("#22D3EE")),
-                999f, 1, UiKit.color("#66FFFFFF")
+                999f, 1f, UiKit.color("#66FFFFFF")
             ),
             UiKit.TEXT, 38
         ).apply {
@@ -1749,7 +1752,7 @@ class MainActivity : AppCompatActivity() {
             this, "~25s remaining", 11.5f, UiKit.color("#CFFAFE"), UiKit.Font.LABEL, Gravity.CENTER
         ).apply {
             setPadding(dp(14), dp(6), dp(14), dp(6))
-            background = UiKit.solid(this@MainActivity, UiKit.color("#CC113948"), 999f, 1, UiKit.color("#6622D3EE"))
+            background = UiKit.solid(this@MainActivity, UiKit.color("#CC113948"), 999f, 1f, UiKit.color("#6622D3EE"))
         }
         tvLoadingCountdown = countdownTv
 
@@ -2057,7 +2060,7 @@ class MainActivity : AppCompatActivity() {
 
         val btnShare = UiKit.iconButton(
             this, R.drawable.ic_share, 32f, UiKit.color("#E0E7FF"),
-            UiKit.solid(this, UiKit.color("#D93351C4"), 999f, 1, UiKit.color("#55FFFFFF"))
+            UiKit.solid(this, UiKit.color("#D93351C4"), 999f, 1f, UiKit.color("#55FFFFFF"))
         ) { shareWidgetAsUid(item) }.apply {
             val lp = FrameLayout.LayoutParams(dp(32), dp(32), Gravity.BOTTOM or Gravity.START)
             lp.setMargins(dp(2), 0, 0, dp(2))
@@ -2071,7 +2074,7 @@ class MainActivity : AppCompatActivity() {
                 this,
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(UiKit.color("#10B981"), UiKit.color("#22D3EE")),
-                999f, 1, UiKit.color("#55FFFFFF")
+                999f, 1f, UiKit.color("#55FFFFFF")
             )
         ) { pinWidgetToHomeScreen(item) }.apply {
             val lp = FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END)
@@ -2082,7 +2085,7 @@ class MainActivity : AppCompatActivity() {
 
         val btnDelete = UiKit.iconButton(
             this, R.drawable.ic_close, 28f, UiKit.color(UiKit.ROSE),
-            UiKit.solid(this, UiKit.color("#DD181D2F"), 999f, 1, UiKit.color("#55FFFFFF"))
+            UiKit.solid(this, UiKit.color("#DD181D2F"), 999f, 1f, UiKit.color("#55FFFFFF"))
         ) {
             WidgetPrefs.removeFromLibrary(this@MainActivity, item.id)
             refreshLibraryUI()
@@ -2163,7 +2166,7 @@ class MainActivity : AppCompatActivity() {
                     this,
                     GradientDrawable.Orientation.TL_BR,
                     intArrayOf(UiKit.color("#5B5BF6"), UiKit.color("#7C5CFF")),
-                    14f, 1, UiKit.color("#55FFFFFF")
+                    14f, 1f, UiKit.color("#55FFFFFF")
                 ),
                 Color.WHITE, 12f, 44f, 14f
             ) {
@@ -2175,7 +2178,7 @@ class MainActivity : AppCompatActivity() {
 
             val btnClearPhoto = UiKit.pillButton(
                 this, "Clear", R.drawable.ic_close,
-                UiKit.solid(this, UiKit.color("#CC252B45"), 14f, 1, UiKit.color("#554FB39B")),
+                UiKit.solid(this, UiKit.color("#CC252B45"), 14f, 1f, UiKit.color("#554FB39B")),
                 UiKit.color("#FCA5A5"), 12f, 44f, 14f
             ) {
                 pushUndoState()
