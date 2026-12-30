@@ -33,6 +33,8 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.json.JSONArray
 import org.json.JSONObject
@@ -87,10 +89,21 @@ class MainActivity : AppCompatActivity() {
     private var btnZonesBadge: TextView? = null
 
     private var previewLoadingOverlay: LinearLayout? = null
-    private var tvLoadingBadge: TextView? = null
+    private var tvLoadingBadge: ImageView? = null
     private var tvLoadingTitle: TextView? = null
     private var tvLoadingSubtitle: TextView? = null
     private var tvLoadingCountdown: TextView? = null
+    private var libraryFilterRow: LinearLayout? = null
+    private var selectedLibraryFilter: String = "all"
+
+    // Bundled app fonts (already shipped for widget rendering; reused here so
+    // API-24 devices get the same typography without @font resources).
+    private val fontBold: Typeface by lazy {
+        Typeface.createFromAsset(resources.assets, "fonts/PlusJakartaSans-Bold.ttf")
+    }
+    private val fontBody: Typeface by lazy {
+        Typeface.createFromAsset(resources.assets, "fonts/Inter-SemiBold.ttf")
+    }
     private var loadingTimer: CountDownTimer? = null
     private var loadingPulseAnimator: ObjectAnimator? = null
 
@@ -125,12 +138,12 @@ class MainActivity : AppCompatActivity() {
             val step = intent?.getStringExtra(WidgetCloneService.EXTRA_STATUS_STEP) ?: return
             val msg = intent.getStringExtra(WidgetCloneService.EXTRA_STATUS_MSG) ?: ""
             when (step) {
-                "pass1" -> updatePreviewLoading("📷 Step 1/2: Building Base", msg, 35)
+                "pass1" -> updatePreviewLoading("Step 1 of 2: Building the base widget", msg, 35)
                 "pass2" -> {
                     activeConfig = WidgetPrefs.load(this@MainActivity)
                     updateSizeSelectorUI()
                     updateActivePreview()
-                    updatePreviewLoading("🔍 Step 2/2: Deep Polish", msg, 25)
+                    updatePreviewLoading("Step 2 of 2: Deep visual polish", msg, 25)
                 }
                 "done" -> {
                     hidePreviewLoading()
@@ -141,7 +154,7 @@ class MainActivity : AppCompatActivity() {
                     btnClonePhoto.isEnabled = true
                     btnRegeneratePreview?.isEnabled = true
                     btnAiEditPreview?.isEnabled = true
-                    btnClonePhoto.text = "📷  Clone Widget from Photo"
+                    btnClonePhoto.text = "Clone from photo"
                     Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                 }
                 "error" -> {
@@ -149,7 +162,7 @@ class MainActivity : AppCompatActivity() {
                     btnClonePhoto.isEnabled = true
                     btnRegeneratePreview?.isEnabled = true
                     btnAiEditPreview?.isEnabled = true
-                    btnClonePhoto.text = "📷  Clone Widget from Photo"
+                    btnClonePhoto.text = "Clone from photo"
                     Toast.makeText(this@MainActivity, "Clone Error: $msg", Toast.LENGTH_LONG).show()
                 }
             }
@@ -230,80 +243,23 @@ class MainActivity : AppCompatActivity() {
                 pinWidgetToHomeScreen(activeConfig)
             }
         }
+
+        applyTypography(window.decorView)
     }
 
     private fun styleModernStudioUI() {
-        btnEditPencil.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(17).toFloat()
-            setColor(Color.parseColor("#1A1B29"))
-            setStroke(dp(1), Color.parseColor("#2E3148"))
+        // Surface shapes now live in activity_main.xml; only tint the leading
+        // vector icons here so button/badge states stay easy to maintain.
+        fun tintStartIcon(view: TextView, colorHex: String) {
+            val drawable = view.compoundDrawablesRelative.firstOrNull { it != null } ?: return
+            drawable.mutate().setTint(Color.parseColor(colorHex))
         }
 
-        tvStatusBadge.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(17).toFloat()
-            setColor(Color.parseColor("#25231F"))
-            setStroke(dp(1), Color.parseColor("#66F59E0B"))
-        }
-
-        sizeSelectorBar.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(21).toFloat()
-            setColor(Color.parseColor("#131420"))
-            setStroke(dp(1), Color.parseColor("#26283D"))
-        }
-
-        previewCardContainer.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(24).toFloat()
-            setColor(Color.parseColor("#131421"))
-            setStroke(dp(1), Color.parseColor("#282A40"))
-        }
-
-        btnSave.background = GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.parseColor("#10B981"), Color.parseColor("#34D399"))
-        ).apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(14).toFloat()
-        }
-
-        aiCreatorCard.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(22).toFloat()
-            setColor(Color.parseColor("#131421"))
-            setStroke(dp(1), Color.parseColor("#26283D"))
-        }
-
-        promptInputBox.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(14).toFloat()
-            setColor(Color.parseColor("#1A1C2C"))
-            setStroke(dp(1), Color.parseColor("#393D5E"))
-        }
-
-        btnEnhancePrompt.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(10).toFloat()
-            setColor(Color.parseColor("#262942"))
-            setStroke(dp(1), Color.parseColor("#474D75"))
-        }
-
-        btnGenerate.background = GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.parseColor("#3B82F6"), Color.parseColor("#8B5CF6"))
-        ).apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(14).toFloat()
-        }
-
-        btnClonePhoto.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(14).toFloat()
-            setColor(Color.parseColor("#261F3D"))
-            setStroke(dp(1), Color.parseColor("#6D4AFF"))
-        }
+        tintStartIcon(btnEditPencil, "#63D5C5")
+        tintStartIcon(tvStatusBadge, "#63D5C5")
+        tintStartIcon(btnVoicePrompt, "#A79BFF")
+        tintStartIcon(btnEnhancePrompt, "#63D5C5")
+        tintStartIcon(btnClonePhoto, "#A79BFF")
     }
 
     private fun switchWidgetSize(aspect: String) {
@@ -318,9 +274,9 @@ class MainActivity : AppCompatActivity() {
     private fun updateSizeSelectorUI() {
         val activeBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(18).toFloat()
-            setColor(Color.parseColor("#2A2E47"))
-            setStroke(dp(1), Color.parseColor("#55818CF8"))
+            cornerRadius = dp(16).toFloat()
+            setColor(Color.parseColor("#2B2748"))
+            setStroke(dp(1), Color.parseColor("#558B7CFF"))
         }
         val transparentBg = GradientDrawable().apply { setColor(Color.TRANSPARENT) }
 
@@ -336,32 +292,32 @@ class MainActivity : AppCompatActivity() {
         btnSizeMedium.background = if (isMedium) activeBg else transparentBg
         btnSizeLarge.background = if (isLarge) activeBg else transparentBg
 
-        btnSizeSmall.setTextColor(if (isSmall) Color.WHITE else Color.parseColor("#9CA3AF"))
-        btnSizeMedium.setTextColor(if (isMedium) Color.WHITE else Color.parseColor("#9CA3AF"))
-        btnSizeLarge.setTextColor(if (isLarge) Color.WHITE else Color.parseColor("#9CA3AF"))
+        btnSizeSmall.setTextColor(if (isSmall) Color.parseColor("#F5F5F7") else Color.parseColor("#A1A1AA"))
+        btnSizeMedium.setTextColor(if (isMedium) Color.parseColor("#F5F5F7") else Color.parseColor("#A1A1AA"))
+        btnSizeLarge.setTextColor(if (isLarge) Color.parseColor("#F5F5F7") else Color.parseColor("#A1A1AA"))
     }
 
     private fun populateQuickPromptChips() {
         val chips = listOf(
-            "🌤 Weather & Clock" to "Sleek dark glass multi-tasker widget with large digital clock on the left, weather forecast on top right, and battery percentage on bottom right",
-            "🔋 System Info" to "Futuristic cyber dashboard widget showing battery %, RAM usage, storage free, and live time",
-            "🎵 Music Player" to "Minimal dark music player & clock multi-tasker widget with album art wave, time, and battery ring",
-            "📅 Calendar & Tasks" to "Clean modern widget with today's date and day on top, live clock, next alarm, and battery status",
-            "⚡ Minimalist" to "Ultra-clean Nothing OS inspired dot-matrix clock, date, and battery multi-tasker widget"
+            "Weather & clock" to "Sleek dark glass multi-tasker widget with large digital clock on the left, weather forecast on top right, and battery percentage on bottom right",
+            "System info" to "Futuristic cyber dashboard widget showing battery %, RAM usage, storage free, and live time",
+            "Music player" to "Minimal dark music player & clock multi-tasker widget with album art wave, time, and battery ring",
+            "Calendar & tasks" to "Clean modern widget with today's date and day on top, live clock, next alarm, and battery status",
+            "Minimalist" to "Ultra-clean Nothing OS inspired dot-matrix clock, date, and battery multi-tasker widget"
         )
         promptChipsRow.removeAllViews()
         for ((label, promptText) in chips) {
             val chip = TextView(this).apply {
                 text = label
-                setTextColor(Color.parseColor("#D4D4D8"))
+                setTextColor(Color.parseColor("#F5F5F7"))
                 textSize = 12f
                 setTypeface(null, Typeface.BOLD)
-                setPadding(dp(12), dp(7), dp(12), dp(7))
+                setPadding(dp(13), dp(9), dp(13), dp(9))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(16).toFloat()
-                    setColor(Color.parseColor("#1B1D2E"))
-                    setStroke(dp(1), Color.parseColor("#313552"))
+                    cornerRadius = dp(18).toFloat()
+                    setColor(Color.parseColor("#1C1C25"))
+                    setStroke(dp(1), Color.parseColor("#2A2A35"))
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -402,7 +358,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnEnhancePrompt.isEnabled = false
-        btnEnhancePrompt.text = "✨ Enhancing..."
+        btnEnhancePrompt.text = "Enhancing..."
         thread {
             try {
                 val instruction = """
@@ -420,13 +376,13 @@ class MainActivity : AppCompatActivity() {
                     etPrompt.setText(improved)
                     etPrompt.setSelection(improved.length)
                     btnEnhancePrompt.isEnabled = true
-                    btnEnhancePrompt.text = "✨ Enhance Prompt"
+                    btnEnhancePrompt.text = "Enhance prompt"
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     Toast.makeText(this, "Enhance failed: ${e.message}", Toast.LENGTH_SHORT).show()
                     btnEnhancePrompt.isEnabled = true
-                    btnEnhancePrompt.text = "✨ Enhance Prompt"
+                    btnEnhancePrompt.text = "Enhance prompt"
                 }
             }
         }
@@ -443,7 +399,7 @@ class MainActivity : AppCompatActivity() {
             "AI automatically mapped ${hotspots.size} interactive feature area(s) on this widget:\n\n$lines"
         }
         AlertDialog.Builder(this)
-            .setTitle("🎯 AI Auto-Mapped Zones")
+            .setTitle("AI tap zones")
             .setMessage(message)
             .setPositiveButton("Got it", null)
             .show()
@@ -480,11 +436,11 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(4), dp(4), dp(4), dp(4))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(12).toFloat()
-                    setColor(Color.parseColor("#1A1C2C"))
+                    cornerRadius = dp(16).toFloat()
+                    setColor(Color.parseColor("#1C1C25"))
                     setStroke(
                         dp(if (isSelected) 2 else 1),
-                        Color.parseColor(if (isSelected) "#8B5CF6" else "#2E3148")
+                        Color.parseColor(if (isSelected) "#8B7CFF" else "#262633")
                     )
                 }
             }
@@ -501,7 +457,7 @@ class MainActivity : AppCompatActivity() {
 
             val label = TextView(this).apply {
                 text = if (isSelected) "Variant ${idx + 1} (Current)" else "Variant ${idx + 1}"
-                setTextColor(if (isSelected) Color.WHITE else Color.parseColor("#8E90A6"))
+                setTextColor(if (isSelected) Color.WHITE else Color.parseColor("#A1A1AA"))
                 textSize = 10f
                 setTypeface(null, if (isSelected) Typeface.BOLD else Typeface.NORMAL)
                 gravity = Gravity.CENTER
@@ -512,6 +468,7 @@ class MainActivity : AppCompatActivity() {
             itemCol.addView(label)
             variantStripContainer.addView(itemCol)
         }
+        applyTypography(variantStripContainer)
     }
 
     override fun onDestroy() {
@@ -555,15 +512,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun startCountdown(seconds: Int) {
         loadingTimer?.cancel()
-        tvLoadingCountdown?.text = "⏱ ~${seconds}s remaining"
+        tvLoadingCountdown?.text = "~${seconds}s remaining"
         loadingTimer = object : CountDownTimer(seconds * 1000L, 1000L) {
             override fun onTick(millisUntilFinished: Long) {
                 val secLeft = ((millisUntilFinished + 999L) / 1000L).toInt()
-                tvLoadingCountdown?.text = "⏱ ~${secLeft}s remaining"
+                tvLoadingCountdown?.text = "~${secLeft}s remaining"
             }
 
             override fun onFinish() {
-                tvLoadingCountdown?.text = "⏱ Almost done..."
+                tvLoadingCountdown?.text = "Almost done..."
             }
         }.start()
     }
@@ -707,7 +664,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupTabbedRootLayout() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#090910"))
+            setBackgroundColor(Color.parseColor("#0B0B0F"))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -738,24 +695,24 @@ class MainActivity : AppCompatActivity() {
         contentFrame.addView(settingsTabView)
 
         val divider = View(this).apply {
-            setBackgroundColor(Color.parseColor("#1E2030"))
+            setBackgroundColor(Color.parseColor("#262633"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
         }
 
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#0D0E17"))
-            setPadding(dp(8), dp(4), dp(8), dp(8))
+            setBackgroundColor(Color.parseColor("#111118"))
+            setPadding(dp(12), dp(8), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(62)
+                LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
 
-        navStudioTab = makeBottomNavItem("🏠", "Studio") { selectTab(0) }
-        navLibraryTab = makeBottomNavItem("📚", "Library") { selectTab(1) }
-        navExploreTab = makeBottomNavItem("🧭", "Explore") { selectTab(2) }
-        navSettingsTab = makeBottomNavItem("⚙️", "Settings") { selectTab(3) }
+        navStudioTab = makeBottomNavItem(R.drawable.ic_ws_home, "Studio") { selectTab(0) }
+        navLibraryTab = makeBottomNavItem(R.drawable.ic_ws_library, "Library") { selectTab(1) }
+        navExploreTab = makeBottomNavItem(R.drawable.ic_ws_explore, "Explore") { selectTab(2) }
+        navSettingsTab = makeBottomNavItem(R.drawable.ic_ws_tune, "Settings") { selectTab(3) }
 
         bottomBar.addView(navStudioTab)
         bottomBar.addView(navLibraryTab)
@@ -766,7 +723,36 @@ class MainActivity : AppCompatActivity() {
         root.addView(divider)
         root.addView(bottomBar)
 
+        // Keep the tab bar clear of the gesture/status bars without changing
+        // any of the existing tab content or navigation behaviour.
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
+            )
+            view.setPadding(bars.left, bars.top, bars.right, 0)
+            bottomBar.setPadding(dp(12), dp(8), dp(12), dp(10) + bars.bottom)
+            insets
+        }
+
         setContentView(root)
+        ViewCompat.requestApplyInsets(root)
+    }
+
+    private fun updateLibraryFilterChips() {
+        val row = libraryFilterRow ?: return
+        for (i in 0 until row.childCount) {
+            val chip = row.getChildAt(i) as? TextView ?: continue
+            val selected = chip.tag == selectedLibraryFilter
+            chip.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(19).toFloat()
+                setColor(Color.parseColor(if (selected) "#2B2748" else "#14141B"))
+                setStroke(dp(1), Color.parseColor(if (selected) "#8B7CFF" else "#262633"))
+            }
+            chip.setTextColor(Color.parseColor(if (selected) "#F5F5F7" else "#A1A1AA"))
+            chip.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
+            applyTypography(chip)
+        }
     }
 
     private fun buildLibraryTabView(): ScrollView {
@@ -775,13 +761,13 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(Color.parseColor("#090910"))
+            setBackgroundColor(Color.parseColor("#0B0B0F"))
             visibility = View.GONE
         }
 
         val libInner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(22), dp(16), dp(24))
+            setPadding(dp(20), dp(24), dp(20), dp(28))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -798,46 +784,49 @@ class MainActivity : AppCompatActivity() {
         }
 
         val libTitle = TextView(this).apply {
-            text = "📚 Library"
-            setTextColor(Color.WHITE)
-            textSize = 22f
+            text = "Library"
+            setTextColor(Color.parseColor("#F5F5F7"))
+            textSize = 24f
             setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
         val btnBackupLib = TextView(this).apply {
-            text = "☁️ Backup"
+            text = "Backup"
             setTextColor(Color.WHITE)
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(13), dp(10), dp(13), dp(10))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#1A1B29"))
-                setStroke(dp(1), Color.parseColor("#3F3F46"))
+                cornerRadius = dp(19).toFloat()
+                setColor(Color.parseColor("#1C1C25"))
+                setStroke(dp(1), Color.parseColor("#34344A"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(0, 0, dp(8), 0) }
             setOnClickListener { backupLibraryAsUid() }
+            applyStartIcon(this, R.drawable.ic_ws_cloud)
         }
 
         val btnImportUid = TextView(this).apply {
-            text = "📥 Import"
+            text = "Import"
             setTextColor(Color.WHITE)
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(13), dp(10), dp(13), dp(10))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#2563EB"))
+                cornerRadius = dp(19).toFloat()
+                setColor(Color.parseColor("#7C6CFF"))
+                setStroke(dp(1), Color.parseColor("#8B7CFF"))
             }
             setOnClickListener { openImportUidDialog() }
+            applyStartIcon(this, R.drawable.ic_ws_download)
         }
 
         headerRow.addView(libTitle)
@@ -845,11 +834,41 @@ class MainActivity : AppCompatActivity() {
         headerRow.addView(btnImportUid)
 
         val libSub = TextView(this).apply {
-            text = "Tap to load in Studio, + to place on Home Screen, or ⤴ to share UID."
-            setTextColor(Color.parseColor("#8E90A6"))
+            text = "Tap a widget to open it in Studio. Use + to place it, or share to send its code."
+            setTextColor(Color.parseColor("#A1A1AA"))
             textSize = 12f
             setPadding(0, dp(6), 0, dp(16))
         }
+
+        val filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(16)) }
+        }
+        libraryFilterRow = filterRow
+        listOf("all" to "All", "wide" to "Medium", "square" to "Small", "tall" to "Large")
+            .forEachIndexed { index, (value, label) ->
+                val chip = TextView(this).apply {
+                    text = label
+                    tag = value
+                    textSize = 12f
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    setPadding(dp(8), dp(9), dp(8), dp(9))
+                    layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+                        setMargins(if (index == 0) 0 else dp(6), 0, 0, 0)
+                    }
+                    setOnClickListener {
+                        selectedLibraryFilter = value
+                        updateLibraryFilterChips()
+                        refreshLibraryUI()
+                    }
+                }
+                filterRow.addView(chip)
+            }
+        updateLibraryFilterChips()
 
         libraryContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -861,6 +880,7 @@ class MainActivity : AppCompatActivity() {
 
         libInner.addView(headerRow)
         libInner.addView(libSub)
+        libInner.addView(filterRow)
         libInner.addView(libraryContainer)
         scroll.addView(libInner)
         return scroll
@@ -872,24 +892,24 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(Color.parseColor("#090910"))
+            setBackgroundColor(Color.parseColor("#0B0B0F"))
             visibility = View.GONE
         }
 
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(22), dp(16), dp(24))
+            setPadding(dp(20), dp(24), dp(20), dp(28))
         }
 
         val title = TextView(this).apply {
-            text = "🧭 Explore Templates"
-            setTextColor(Color.WHITE)
-            textSize = 22f
+            text = "Explore templates"
+            setTextColor(Color.parseColor("#F5F5F7"))
+            textSize = 24f
             setTypeface(null, Typeface.BOLD)
         }
         val sub = TextView(this).apply {
             text = "Tap any multi-tasker widget template to load it into Studio."
-            setTextColor(Color.parseColor("#8E90A6"))
+            setTextColor(Color.parseColor("#A1A1AA"))
             textSize = 12f
             setPadding(0, dp(4), 0, dp(16))
         }
@@ -909,8 +929,8 @@ class MainActivity : AppCompatActivity() {
         exploreContainer.removeAllViews()
 
         val loadingTv = TextView(this).apply {
-            text = "⏳ Loading Explore widgets..."
-            setTextColor(Color.parseColor("#8E90A6"))
+            text = "Loading templates..."
+            setTextColor(Color.parseColor("#A1A1AA"))
             textSize = 14f
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(40), dp(16), dp(24))
@@ -929,13 +949,13 @@ class MainActivity : AppCompatActivity() {
     "No Explore widgets found in explore.json."
 }
 
-                        setTextColor(Color.parseColor("#8E90A6"))
+                        setTextColor(Color.parseColor("#A1A1AA"))
                         textSize = 13f
                         gravity = Gravity.CENTER
                         setPadding(dp(16), dp(40), dp(16), dp(16))
                     }
                     val retryBtn = TextView(this).apply {
-                        text = "↻ Retry"
+                        text = "Retry"
                         setTextColor(Color.WHITE)
                         textSize = 13f
                         setTypeface(null, Typeface.BOLD)
@@ -943,17 +963,19 @@ class MainActivity : AppCompatActivity() {
                         setPadding(dp(18), dp(10), dp(18), dp(10))
                         background = GradientDrawable().apply {
                             shape = GradientDrawable.RECTANGLE
-                            cornerRadius = dp(14).toFloat()
-                            setColor(Color.parseColor("#2563EB"))
+                            cornerRadius = dp(19).toFloat()
+                            setColor(Color.parseColor("#7C6CFF"))
                         }
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.WRAP_CONTENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
                         ).apply { gravity = Gravity.CENTER_HORIZONTAL }
                         setOnClickListener { populateExploreTemplates(forceRefresh = true) }
+                        applyStartIcon(this, R.drawable.ic_ws_refresh)
                     }
                     exploreContainer.addView(emptyTv)
                     exploreContainer.addView(retryBtn)
+                    applyTypography(exploreContainer)
                     return@runOnUiThread
                 }
 
@@ -965,11 +987,12 @@ class MainActivity : AppCompatActivity() {
                         ).apply { setMargins(0, 0, 0, dp(14)) }
                         background = GradientDrawable().apply {
                             shape = GradientDrawable.RECTANGLE
-                            cornerRadius = dp(20).toFloat()
-                            setColor(Color.parseColor("#131421"))
-                            setStroke(dp(1), Color.parseColor("#26283D"))
+                            cornerRadius = dp(24).toFloat()
+                            setColor(Color.parseColor("#14141B"))
+                            setStroke(dp(1), Color.parseColor("#262633"))
                         }
-                        setPadding(dp(10), dp(10), dp(10), dp(10))
+                        elevation = dp(2).toFloat()
+                        setPadding(dp(12), dp(12), dp(12), dp(12))
                         setOnClickListener {
                             pushUndoState()
                             activeConfig = tpl.copy(id = UUID.randomUUID().toString())
@@ -992,12 +1015,14 @@ class MainActivity : AppCompatActivity() {
 
                     val btnPin = makeActionBadge(
                         symbol = "+",
-                        bgColorHex = "#10B981",
+                        bgColorHex = "#0F766E",
                         textColorHex = "#FFFFFF",
                         strokeColorHex = "#55FFFFFF",
                         sizeDp = 34,
-                        textSp = 18f
+                        textSp = 18f,
+                        iconRes = R.drawable.ic_ws_plus
                     ).apply {
+                        contentDescription = "Place template on home screen"
                         val lp = FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END)
                         lp.setMargins(0, 0, dp(6), dp(6))
                         layoutParams = lp
@@ -1009,6 +1034,7 @@ class MainActivity : AppCompatActivity() {
 
                     exploreContainer.addView(card)
                 }
+                applyTypography(exploreContainer)
             }
         }
     }
@@ -1020,61 +1046,103 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(Color.parseColor("#090910"))
+            setBackgroundColor(Color.parseColor("#0B0B0F"))
             visibility = View.GONE
         }
 
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(22), dp(16), dp(24))
+            setPadding(dp(20), dp(24), dp(20), dp(28))
         }
 
         val title = TextView(this).apply {
-            text = "⚙️ Settings"
-            setTextColor(Color.WHITE)
-            textSize = 22f
+            text = "Settings"
+            setTextColor(Color.parseColor("#F5F5F7"))
+            textSize = 24f
             setTypeface(null, Typeface.BOLD)
             setPadding(0, 0, 0, dp(16))
         }
         inner.addView(title)
 
-        fun makeSettingCard(heading: String, detail: String, onClick: () -> Unit): LinearLayout {
+        fun makeSettingCard(
+            iconRes: Int,
+            iconBubbleHex: String,
+            iconTintHex: String,
+            heading: String,
+            detail: String,
+            onClick: () -> Unit
+        ): LinearLayout {
             return LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(14), dp(16), dp(14))
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(16), dp(16), dp(16))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { setMargins(0, 0, 0, dp(12)) }
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(16).toFloat()
-                    setColor(Color.parseColor("#131421"))
-                    setStroke(dp(1), Color.parseColor("#26283D"))
+                    cornerRadius = dp(20).toFloat()
+                    setColor(Color.parseColor("#14141B"))
+                    setStroke(dp(1), Color.parseColor("#262633"))
                 }
-                addView(TextView(this@MainActivity).apply {
-                    text = heading
-                    setTextColor(Color.WHITE)
-                    textSize = 15f
-                    setTypeface(null, Typeface.BOLD)
-                })
-                addView(TextView(this@MainActivity).apply {
-                    text = detail
-                    setTextColor(Color.parseColor("#8E90A6"))
-                    textSize = 12f
-                    setPadding(0, dp(4), 0, 0)
-                })
+
+                val iconBubble = FrameLayout(this@MainActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(46), dp(46))
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(14).toFloat()
+                        setColor(Color.parseColor(iconBubbleHex))
+                    }
+                }
+                val settingIcon = ImageView(this@MainActivity).apply {
+                    setImageResource(iconRes)
+                    setColorFilter(Color.parseColor(iconTintHex))
+                    layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
+                }
+                iconBubble.addView(settingIcon)
+
+                val textColumn = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        setMargins(dp(14), 0, dp(10), 0)
+                    }
+                    addView(TextView(this@MainActivity).apply {
+                        text = heading
+                        setTextColor(Color.parseColor("#F5F5F7"))
+                        textSize = 15f
+                        setTypeface(null, Typeface.BOLD)
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        text = detail
+                        setTextColor(Color.parseColor("#A1A1AA"))
+                        textSize = 12.5f
+                        setPadding(0, dp(4), 0, 0)
+                    })
+                }
+
+                val chevron = TextView(this@MainActivity).apply {
+                    text = "›"
+                    setTextColor(Color.parseColor("#71717A"))
+                    textSize = 24f
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(24), LinearLayout.LayoutParams.WRAP_CONTENT)
+                }
+
+                addView(iconBubble)
+                addView(textColumn)
+                addView(chevron)
                 setOnClickListener { onClick() }
             }
         }
 
-        inner.addView(makeSettingCard("☁️ Backup Library", "Export all saved widgets as a single shareable LIB-ID") {
+        inner.addView(makeSettingCard(R.drawable.ic_ws_cloud, "#2B2748", "#A79BFF", "Backup library", "Export all saved widgets as a single shareable LIB-ID") {
             backupLibraryAsUid()
         })
-        inner.addView(makeSettingCard("📥 Import Widget / Backup", "Restore a widget or library using a WGT- or LIB- code") {
+        inner.addView(makeSettingCard(R.drawable.ic_ws_download, "#173B38", "#63D5C5", "Import widget or backup", "Restore a widget or library using a WGT- or LIB- code") {
             openImportUidDialog()
         })
-        inner.addView(makeSettingCard("🎯 Multi-Tasker Auto Zones", "AI automatically maps tap areas to each widget feature (Clock, Weather, Battery, Calendar, etc.)") {
+        inner.addView(makeSettingCard(R.drawable.ic_ws_target, "#3A2230", "#FB8A7A", "Multi-tasker tap zones", "AI automatically maps tap areas to each widget feature (clock, weather, battery, calendar, etc.)") {
             showAutoZonesSummary()
         })
 
@@ -1082,7 +1150,7 @@ class MainActivity : AppCompatActivity() {
         return scroll
     }
 
-    private fun makeBottomNavItem(icon: String, label: String, onClick: () -> Unit): LinearLayout {
+    private fun makeBottomNavItem(iconRes: Int, label: String, onClick: () -> Unit): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -1091,38 +1159,55 @@ class MainActivity : AppCompatActivity() {
 
             val topIndicator = View(this@MainActivity).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(36), dp(3)).apply {
-                    setMargins(0, 0, 0, dp(4))
+                    setMargins(0, 0, 0, dp(5))
                 }
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(2).toFloat()
-                    setColor(Color.parseColor("#3B82F6"))
+                    setColor(Color.parseColor("#8B7CFF"))
                 }
                 visibility = View.INVISIBLE
             }
-            val iconTv = TextView(this@MainActivity).apply {
-                text = icon
-                textSize = 16f
-                gravity = Gravity.CENTER
+
+            val iconBubble = FrameLayout(this@MainActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(58), dp(32))
+                background = GradientDrawable().apply { setColor(Color.TRANSPARENT) }
             }
+            val iconView = ImageView(this@MainActivity).apply {
+                setImageResource(iconRes)
+                setColorFilter(Color.parseColor("#A1A1AA"))
+                layoutParams = FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER)
+            }
+            iconBubble.addView(iconView)
+
             val labelTv = TextView(this@MainActivity).apply {
                 text = label
-                textSize = 11f
-                setTextColor(Color.parseColor("#8E90A6"))
+                textSize = 11.5f
+                setTextColor(Color.parseColor("#A1A1AA"))
                 gravity = Gravity.CENTER
+                setPadding(0, dp(3), 0, 0)
             }
 
             addView(topIndicator)
-            addView(iconTv)
+            addView(iconBubble)
             addView(labelTv)
         }
     }
 
-        private fun selectTab(tabIndex: Int) {
-        homeTabView.visibility = if (tabIndex == 0) View.VISIBLE else View.GONE
-        libraryTabView.visibility = if (tabIndex == 1) View.VISIBLE else View.GONE
-        exploreTabView.visibility = if (tabIndex == 2) View.VISIBLE else View.GONE
-        settingsTabView.visibility = if (tabIndex == 3) View.VISIBLE else View.GONE
+    private fun selectTab(tabIndex: Int) {
+        val tabViews = listOf(homeTabView, libraryTabView, exploreTabView, settingsTabView)
+        tabViews.forEachIndexed { idx, tabView ->
+            val active = idx == tabIndex
+            tabView.visibility = if (active) View.VISIBLE else View.GONE
+            tabView.animate().cancel()
+            tabView.alpha = if (active) 0f else 1f
+            tabView.translationY = if (active) dp(10).toFloat() else 0f
+        }
+        tabViews[tabIndex].animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(180L)
+            .start()
 
         if (tabIndex == 1) refreshLibraryUI()
         if (tabIndex == 2) populateExploreTemplates(forceRefresh = true)
@@ -1131,8 +1216,26 @@ class MainActivity : AppCompatActivity() {
         tabs.forEachIndexed { idx, tab ->
             val active = idx == tabIndex
             tab.getChildAt(0).visibility = if (active) View.VISIBLE else View.INVISIBLE
+
+            val iconBubble = tab.getChildAt(1)
+            iconBubble.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                if (active) {
+                    setColor(Color.parseColor("#2B2748"))
+                    setStroke(dp(1), Color.parseColor("#558B7CFF"))
+                } else {
+                    setColor(Color.TRANSPARENT)
+                }
+            }
+            (iconBubble as? FrameLayout)?.getChildAt(0)?.let { iconChild ->
+                (iconChild as? ImageView)?.setColorFilter(
+                    Color.parseColor(if (active) "#C4B5FD" else "#A1A1AA")
+                )
+            }
+
             (tab.getChildAt(2) as? TextView)?.apply {
-                setTextColor(if (active) Color.parseColor("#38BDF8") else Color.parseColor("#8E90A6"))
+                setTextColor(Color.parseColor(if (active) "#C4B5FD" else "#A1A1AA"))
                 setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
             }
         }
@@ -1189,7 +1292,7 @@ class MainActivity : AppCompatActivity() {
                     clipboard.setPrimaryClip(ClipData.newPlainText("Library Backup UID", backupUid))
 
                     AlertDialog.Builder(this)
-                        .setTitle("☁️ Library Backup Ready")
+                        .setTitle("Library backup ready")
                         .setMessage("Backed up ${library.size} widget(s)!\n\nYour Master Backup ID (copied to clipboard):\n\n$backupUid\n\nPaste this ID in Library → Import on any phone to restore all widgets.")
                         .setPositiveButton("Share") { _, _ ->
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -1252,20 +1355,21 @@ class MainActivity : AppCompatActivity() {
         val input = EditText(this).apply {
             hint = "Paste WGT-... or LIB-... ID"
             isSingleLine = true
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#9CA3AF"))
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setTextColor(Color.parseColor("#F5F5F7"))
+            setHintTextColor(Color.parseColor("#71717A"))
+            setPadding(dp(14), dp(13), dp(14), dp(13))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(12).toFloat()
-                setColor(Color.parseColor("#18181B"))
-                setStroke(dp(1), Color.parseColor("#3F3F46"))
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#1C1C25"))
+                setStroke(dp(1), Color.parseColor("#34344A"))
             }
         }
         container.addView(input)
+        applyTypography(input)
 
         AlertDialog.Builder(this)
-            .setTitle("📥 Import Widget or Backup")
+            .setTitle("Import widget or backup")
             .setView(container)
             .setPositiveButton("Import") { _, _ ->
                 val rawUid = input.text.toString().trim()
@@ -1368,16 +1472,39 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    private fun applyTypography(root: View) {
+        if (root is TextView) {
+            val style = root.typeface?.style ?: Typeface.NORMAL
+            root.typeface = if (style == Typeface.BOLD || style == Typeface.BOLD_ITALIC) fontBold else fontBody
+        }
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                applyTypography(root.getChildAt(i))
+            }
+        }
+    }
+
+    private fun applyStartIcon(view: TextView, drawableRes: Int, tintColor: Int? = null) {
+        val drawable = ContextCompat.getDrawable(this, drawableRes) ?: return
+        drawable.mutate()
+        if (tintColor != null) {
+            drawable.setTint(tintColor)
+        }
+        view.setCompoundDrawablesWithIntrinsicBounds(drawable, null, null, null)
+        view.compoundDrawablePadding = dp(7)
+    }
+
     private fun makeActionBadge(
         symbol: String,
         bgColorHex: String,
         textColorHex: String = "#FFFFFF",
         strokeColorHex: String = "#44FFFFFF",
         sizeDp: Int = 38,
-        textSp: Float = 18f
+        textSp: Float = 18f,
+        iconRes: Int = 0
     ): TextView {
         return TextView(this).apply {
-            text = symbol
+            text = if (iconRes == 0) symbol else ""
             setTextColor(Color.parseColor(textColorHex))
             textSize = textSp
             includeFontPadding = false
@@ -1390,6 +1517,10 @@ class MainActivity : AppCompatActivity() {
             }
             elevation = dp(8).toFloat()
             layoutParams = FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+            if (iconRes != 0) {
+                applyStartIcon(this, iconRes)
+                compoundDrawablePadding = 0
+            }
         }
     }
 
@@ -1408,12 +1539,14 @@ class MainActivity : AppCompatActivity() {
 
         val btnUndo = makeActionBadge(
             symbol = "↶",
-            bgColorHex = "#D918181B",
+            bgColorHex = "#E61C1C25",
             textColorHex = "#FFFFFF",
             strokeColorHex = "#55FFFFFF",
             sizeDp = 36,
-            textSp = 18f
+            textSp = 18f,
+            iconRes = R.drawable.ic_ws_undo
         ).apply {
+            contentDescription = "Undo last change"
             val lp = FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.START)
             lp.setMargins(dp(4), dp(4), 0, 0)
             layoutParams = lp
@@ -1425,8 +1558,8 @@ class MainActivity : AppCompatActivity() {
 
         // Read-only AI Auto-Zones Pill
         val btnZones = TextView(this).apply {
-            text = "🎯 Zones"
-            setTextColor(Color.WHITE)
+            text = "Tap zones"
+            setTextColor(Color.parseColor("#F5F5F7"))
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -1434,8 +1567,8 @@ class MainActivity : AppCompatActivity() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(18).toFloat()
-                setColor(Color.parseColor("#CC3B1D2A"))
-                setStroke(dp(1), Color.parseColor("#88F43F5E"))
+                setColor(Color.parseColor("#E61C1C25"))
+                setStroke(dp(1), Color.parseColor("#55FFFFFF"))
             }
             elevation = dp(8).toFloat()
             val lp = FrameLayout.LayoutParams(
@@ -1445,13 +1578,14 @@ class MainActivity : AppCompatActivity() {
             )
             lp.setMargins(0, dp(4), dp(4), 0)
             layoutParams = lp
+            applyStartIcon(this, R.drawable.ic_ws_target, Color.parseColor("#63D5C5"))
             setOnClickListener { showAutoZonesSummary() }
         }
         btnZonesBadge = btnZones
         wrapper.addView(btnZones)
 
         val btnAiEdit = TextView(this).apply {
-            text = "✨ AI Edit"
+            text = "AI Edit"
             setTextColor(Color.WHITE)
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
@@ -1459,7 +1593,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(14), dp(8), dp(14), dp(8))
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.parseColor("#6D28D9"), Color.parseColor("#9333EA"))
+                intArrayOf(Color.parseColor("#7C6CFF"), Color.parseColor("#6D5DF6"))
             ).apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(20).toFloat()
@@ -1473,6 +1607,7 @@ class MainActivity : AppCompatActivity() {
             )
             lp.setMargins(dp(4), 0, 0, dp(4))
             layoutParams = lp
+            applyStartIcon(this, R.drawable.ic_ws_sparkles)
             setOnClickListener { openAiEditDialog() }
         }
         btnAiEditPreview = btnAiEdit
@@ -1484,8 +1619,10 @@ class MainActivity : AppCompatActivity() {
             textColorHex = "#FFFFFF",
             strokeColorHex = "#55FFFFFF",
             sizeDp = 38,
-            textSp = 19f
+            textSp = 19f,
+            iconRes = R.drawable.ic_ws_refresh
         ).apply {
+            contentDescription = "Regenerate widget"
             val lp = FrameLayout.LayoutParams(dp(38), dp(38), Gravity.BOTTOM or Gravity.END)
             lp.setMargins(0, 0, dp(50), dp(4))
             layoutParams = lp
@@ -1496,12 +1633,14 @@ class MainActivity : AppCompatActivity() {
 
         val btnPlus = makeActionBadge(
             symbol = "+",
-            bgColorHex = "#CC1E2030",
+            bgColorHex = "#7C6CFF",
             textColorHex = "#FFFFFF",
-            strokeColorHex = "#6638BDF8",
+            strokeColorHex = "#88FFFFFF",
             sizeDp = 38,
-            textSp = 22f
+            textSp = 22f,
+            iconRes = R.drawable.ic_ws_plus
         ).apply {
+            contentDescription = "Save widget to library"
             val lp = FrameLayout.LayoutParams(dp(38), dp(38), Gravity.BOTTOM or Gravity.END)
             lp.setMargins(0, 0, dp(4), dp(4))
             layoutParams = lp
@@ -1524,9 +1663,9 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(20), dp(20), dp(20))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(20).toFloat()
-                setColor(Color.parseColor("#E60B0B14"))
-                setStroke(dp(1), Color.parseColor("#4438BDF8"))
+                cornerRadius = dp(24).toFloat()
+                setColor(Color.parseColor("#F20B0B14"))
+                setStroke(dp(1), Color.parseColor("#338B7CFF"))
             }
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -1543,15 +1682,14 @@ class MainActivity : AppCompatActivity() {
 
         val progressBar = ProgressBar(this).apply {
             isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
+            indeterminateTintList = ColorStateList.valueOf(Color.parseColor("#8B7CFF"))
             layoutParams = FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER)
         }
 
-        val badgeIcon = TextView(this).apply {
-            text = "✨"
-            textSize = 20f
-            gravity = Gravity.CENTER
-            layoutParams = FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER)
+        val badgeIcon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_ws_sparkles)
+            setColorFilter(Color.parseColor("#C4B5FD"))
+            layoutParams = FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER)
         }
         tvLoadingBadge = badgeIcon
 
@@ -1559,8 +1697,8 @@ class MainActivity : AppCompatActivity() {
         spinnerBox.addView(badgeIcon)
 
         val titleTv = TextView(this).apply {
-            text = "Cloning Widget..."
-            setTextColor(Color.WHITE)
+            text = "Cloning widget..."
+            setTextColor(Color.parseColor("#F5F5F7"))
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -1577,8 +1715,8 @@ class MainActivity : AppCompatActivity() {
         tvLoadingSubtitle = subtitleTv
 
         val countdownTv = TextView(this).apply {
-            text = "⏱ ~25s remaining"
-            setTextColor(Color.parseColor("#38BDF8"))
+            text = "~25s remaining"
+            setTextColor(Color.parseColor("#C4B5FD"))
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -1586,8 +1724,8 @@ class MainActivity : AppCompatActivity() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#2638BDF8"))
-                setStroke(dp(1), Color.parseColor("#5538BDF8"))
+                setColor(Color.parseColor("#268B7CFF"))
+                setStroke(dp(1), Color.parseColor("#558B7CFF"))
             }
         }
         tvLoadingCountdown = countdownTv
@@ -1600,6 +1738,7 @@ class MainActivity : AppCompatActivity() {
         previewLoadingOverlay = loadingOverlay
         wrapper.addView(loadingOverlay)
 
+        applyTypography(wrapper)
         parent.addView(wrapper, index)
     }
 
@@ -1613,20 +1752,21 @@ class MainActivity : AppCompatActivity() {
             hint = "e.g. Make text neon green, add weather on top right..."
             minLines = 2
             maxLines = 4
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#9CA3AF"))
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setTextColor(Color.parseColor("#F5F5F7"))
+            setHintTextColor(Color.parseColor("#71717A"))
+            setPadding(dp(14), dp(13), dp(14), dp(13))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(12).toFloat()
-                setColor(Color.parseColor("#18181B"))
-                setStroke(dp(1), Color.parseColor("#3F3F46"))
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#1C1C25"))
+                setStroke(dp(1), Color.parseColor("#34344A"))
             }
         }
         container.addView(input)
+        applyTypography(input)
 
         AlertDialog.Builder(this)
-            .setTitle("✨ Edit Widget with AI")
+            .setTitle("Edit widget with AI")
             .setView(container)
             .setPositiveButton("Apply Edit") { _, _ ->
                 val editRequest = input.text.toString().trim()
@@ -1648,10 +1788,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnAiEditPreview?.isEnabled = false
-        btnAiEditPreview?.text = "✨ Editing..."
+        btnAiEditPreview?.text = "Editing..."
         btnGenerate.isEnabled = false
         btnClonePhoto.isEnabled = false
-        showPreviewLoading("✨ Applying AI Edit", "Updating layout & feature tap areas...", 18)
+        showPreviewLoading("Applying AI edit", "Updating layout & feature tap areas...", 18)
 
         val currentSnapshot = activeConfig
 
@@ -1710,7 +1850,7 @@ class MainActivity : AppCompatActivity() {
                     WidgetPrefs.save(this, activeConfig)
                     syncMatchingHomeScreenWidgets(activeConfig)
                     btnAiEditPreview?.isEnabled = true
-                    btnAiEditPreview?.text = "✨ AI Edit"
+                    btnAiEditPreview?.text = "AI Edit"
                     btnGenerate.isEnabled = true
                     btnClonePhoto.isEnabled = true
                     Toast.makeText(this, "Widget updated! Tap ↶ to undo.", Toast.LENGTH_SHORT).show()
@@ -1720,7 +1860,7 @@ class MainActivity : AppCompatActivity() {
                     hidePreviewLoading()
                     Toast.makeText(this, "AI Edit Error: ${e.message}", Toast.LENGTH_LONG).show()
                     btnAiEditPreview?.isEnabled = true
-                    btnAiEditPreview?.text = "✨ AI Edit"
+                    btnAiEditPreview?.text = "AI Edit"
                     btnGenerate.isEnabled = true
                     btnClonePhoto.isEnabled = true
                 }
@@ -1777,7 +1917,7 @@ class MainActivity : AppCompatActivity() {
             btnAiEditPreview?.isEnabled = !busy
         }
         setBusy(true)
-        showPreviewLoading("↻ Redesigning this widget", "Only the selected design changes", 25)
+        showPreviewLoading("Redesigning this widget", "Only the selected design changes", 25)
 
         thread {
             try {
@@ -1811,22 +1951,84 @@ class MainActivity : AppCompatActivity() {
         libraryContainer.removeAllViews()
         val library = WidgetPrefs.loadLibrary(this)
         if (::tvStatusBadge.isInitialized) {
-            tvStatusBadge.text = "✨ ${library.size} Saved"
+            tvStatusBadge.text = "${library.size} saved"
+        }
+
+        val filteredLibrary = if (selectedLibraryFilter == "all") {
+            library
+        } else {
+            library.filter { it.aspectRatio == selectedLibraryFilter }
         }
 
         if (library.isEmpty()) {
-            val emptyTv = TextView(this).apply {
-                text = "Your library is empty.\nGo to Studio and tap + on any widget preview, or tap Import above."
-                setTextColor(Color.parseColor("#9CA3AF"))
-                textSize = 14f
-                gravity = Gravity.CENTER
-                setPadding(dp(16), dp(60), dp(16), dp(24))
+            val emptyCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(24), dp(30), dp(24), dp(30))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(24).toFloat()
+                    setColor(Color.parseColor("#14141B"))
+                    setStroke(dp(1), Color.parseColor("#262633"))
+                }
             }
-            libraryContainer.addView(emptyTv)
+            val iconBubble = FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(18).toFloat()
+                    setColor(Color.parseColor("#2B2748"))
+                }
+            }
+            val emptyIcon = ImageView(this).apply {
+                setImageResource(R.drawable.ic_ws_library)
+                setColorFilter(Color.parseColor("#A79BFF"))
+                layoutParams = FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER)
+            }
+            iconBubble.addView(emptyIcon)
+            val emptyTitle = TextView(this).apply {
+                text = "No saved widgets yet"
+                setTextColor(Color.parseColor("#F5F5F7"))
+                textSize = 16f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(14), 0, 0)
+            }
+            val emptyBody = TextView(this).apply {
+                text = "Go to Studio and tap + on any widget preview, or import a widget code above."
+                setTextColor(Color.parseColor("#A1A1AA"))
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(0, dp(6), 0, 0)
+            }
+            emptyCard.addView(iconBubble)
+            emptyCard.addView(emptyTitle)
+            emptyCard.addView(emptyBody)
+            libraryContainer.addView(emptyCard)
+            applyTypography(libraryContainer)
             return
         }
 
-        for (i in library.indices step 2) {
+        if (filteredLibrary.isEmpty()) {
+            val filterLabel = when (selectedLibraryFilter) {
+                "wide" -> "Medium"
+                "square" -> "Small"
+                "tall" -> "Large"
+                else -> "All"
+            }
+            val emptyTv = TextView(this).apply {
+                text = "No $filterLabel widgets yet.\nTry another size or save one from Studio."
+                setTextColor(Color.parseColor("#A1A1AA"))
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(dp(16), dp(48), dp(16), dp(24))
+            }
+            libraryContainer.addView(emptyTv)
+            applyTypography(libraryContainer)
+            return
+        }
+
+        for (i in filteredLibrary.indices step 2) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
@@ -1835,10 +2037,10 @@ class MainActivity : AppCompatActivity() {
                 ).apply { setMargins(0, 0, 0, dp(12)) }
             }
 
-            row.addView(buildLibraryCard(library[i], isLeft = true))
+            row.addView(buildLibraryCard(filteredLibrary[i], isLeft = true))
 
-            if (i + 1 < library.size) {
-                row.addView(buildLibraryCard(library[i + 1], isLeft = false))
+            if (i + 1 < filteredLibrary.size) {
+                row.addView(buildLibraryCard(filteredLibrary[i + 1], isLeft = false))
             } else {
                 val spacer = View(this).apply {
                     layoutParams = LinearLayout.LayoutParams(0, 1, 1f).apply {
@@ -1849,6 +2051,7 @@ class MainActivity : AppCompatActivity() {
             }
             libraryContainer.addView(row)
         }
+        applyTypography(libraryContainer)
     }
 
     private fun buildLibraryCard(item: WidgetConfig, isLeft: Boolean): FrameLayout {
@@ -1858,11 +2061,12 @@ class MainActivity : AppCompatActivity() {
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(18).toFloat()
-                setColor(Color.parseColor("#131421"))
-                setStroke(dp(1), Color.parseColor("#26283D"))
+                cornerRadius = dp(22).toFloat()
+                setColor(Color.parseColor("#14141B"))
+                setStroke(dp(1), Color.parseColor("#262633"))
             }
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            elevation = dp(2).toFloat()
+            setPadding(dp(10), dp(10), dp(10), dp(10))
         }
 
         val img = ImageView(this).apply {
@@ -1885,12 +2089,14 @@ class MainActivity : AppCompatActivity() {
 
         val btnShare = makeActionBadge(
             symbol = "⤴",
-            bgColorHex = "#CC2563EB",
+            bgColorHex = "#CC7C6CFF",
             textColorHex = "#FFFFFF",
             strokeColorHex = "#55FFFFFF",
             sizeDp = 30,
-            textSp = 15f
+            textSp = 15f,
+            iconRes = R.drawable.ic_ws_share
         ).apply {
+            contentDescription = "Share widget code"
             val lp = FrameLayout.LayoutParams(dp(30), dp(30), Gravity.BOTTOM or Gravity.START)
             lp.setMargins(dp(4), 0, 0, dp(4))
             layoutParams = lp
@@ -1900,12 +2106,14 @@ class MainActivity : AppCompatActivity() {
 
         val btnPin = makeActionBadge(
             symbol = "+",
-            bgColorHex = "#10B981",
+            bgColorHex = "#0F766E",
             textColorHex = "#FFFFFF",
             strokeColorHex = "#55FFFFFF",
             sizeDp = 32,
-            textSp = 18f
+            textSp = 18f,
+            iconRes = R.drawable.ic_ws_plus
         ).apply {
+            contentDescription = "Place widget on home screen"
             val lp = FrameLayout.LayoutParams(dp(32), dp(32), Gravity.BOTTOM or Gravity.END)
             lp.setMargins(0, 0, dp(4), dp(4))
             layoutParams = lp
@@ -1915,12 +2123,14 @@ class MainActivity : AppCompatActivity() {
 
         val btnDelete = makeActionBadge(
             symbol = "✕",
-            bgColorHex = "#CC18181B",
-            textColorHex = "#F87171",
+            bgColorHex = "#E61C1C25",
+            textColorHex = "#FB8A7A",
             strokeColorHex = "#44FFFFFF",
             sizeDp = 28,
-            textSp = 11f
+            textSp = 11f,
+            iconRes = R.drawable.ic_ws_close
         ).apply {
+            contentDescription = "Delete widget"
             val lp = FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END)
             lp.setMargins(0, dp(4), dp(4), 0)
             layoutParams = lp
@@ -1957,7 +2167,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openEditorSheet() {
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_WidgetsStudio_BottomSheet)
         val view = layoutInflater.inflate(R.layout.dialog_edit_widget, null)
         dialog.setContentView(view)
 
@@ -1978,33 +2188,35 @@ class MainActivity : AppCompatActivity() {
             }
 
             val btnPickPhoto = Button(this).apply {
-                text = "🖼️ Background Photo"
+                text = "Background photo"
                 textSize = 13f
                 setTextColor(Color.WHITE)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(12).toFloat()
-                    setColor(Color.parseColor("#2563EB"))
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#7C6CFF"))
                 }
-                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-                    setMargins(0, 0, dp(6), 0)
+                layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                    setMargins(0, 0, dp(8), 0)
                 }
                 setOnClickListener {
                     dialog.dismiss()
                     pickBgPhotoLauncher.launch("image/*")
                 }
+                applyStartIcon(this, R.drawable.ic_ws_image)
             }
 
             val btnClearPhoto = Button(this).apply {
-                text = "Clear Photo"
+                text = "Clear photo"
                 textSize = 13f
-                setTextColor(Color.parseColor("#F87171"))
+                setTextColor(Color.parseColor("#FB8A7A"))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(12).toFloat()
-                    setColor(Color.parseColor("#27272A"))
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#1C1C25"))
+                    setStroke(dp(1), Color.parseColor("#34344A"))
                 }
-                layoutParams = LinearLayout.LayoutParams(dp(110), dp(42))
+                layoutParams = LinearLayout.LayoutParams(dp(112), dp(46))
                 setOnClickListener {
                     pushUndoState()
                     activeConfig = activeConfig.copy(bgPhotoPath = "")
@@ -2065,6 +2277,7 @@ class MainActivity : AppCompatActivity() {
             dialog.dismiss()
         }
 
+        applyTypography(view)
         dialog.show()
     }
 
@@ -2122,9 +2335,9 @@ class MainActivity : AppCompatActivity() {
         btnClonePhoto.isEnabled = false
         btnRegeneratePreview?.isEnabled = false
         btnAiEditPreview?.isEnabled = false
-        btnClonePhoto.text = "⏳ Cloning in background..."
+        btnClonePhoto.text = "Cloning in background..."
         showPreviewLoading(
-            title = if (isRegenerate) "↻ Re-cloning in Background" else "📷 Cloning in Background",
+            title = if (isRegenerate) "Re-cloning in background" else "Cloning from photo",
             subtitle = "You can leave the app — we'll notify you when ready!",
             estimatedSeconds = 45
         )
@@ -2152,9 +2365,9 @@ class MainActivity : AppCompatActivity() {
         btnGenerate.isEnabled = false
         btnRegeneratePreview?.isEnabled = false
         btnAiEditPreview?.isEnabled = false
-        btnGenerate.text = "✨  Designing 3 Options..."
+        btnGenerate.text = "Designing 3 options..."
         showPreviewLoading(
-            title = "✨ Designing 3 Widgets",
+            title = "Designing 3 widgets",
             subtitle = "Crafting layouts & auto-mapping feature tap areas...",
             estimatedSeconds = 60
         )
@@ -2179,7 +2392,7 @@ class MainActivity : AppCompatActivity() {
                     btnGenerate.isEnabled = true
                     btnRegeneratePreview?.isEnabled = true
                     btnAiEditPreview?.isEnabled = true
-                    btnGenerate.text = "✨  Generate 3 Designs"
+                    btnGenerate.text = "Generate 3 designs"
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -2188,7 +2401,7 @@ class MainActivity : AppCompatActivity() {
                     btnGenerate.isEnabled = true
                     btnRegeneratePreview?.isEnabled = true
                     btnAiEditPreview?.isEnabled = true
-                    btnGenerate.text = "✨  Generate 3 Designs"
+                    btnGenerate.text = "Generate 3 designs"
                 }
             }
         }
