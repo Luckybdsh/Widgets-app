@@ -2,7 +2,7 @@ name: Build Widgets APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "Ai" ]
   workflow_dispatch:
 
 jobs:
