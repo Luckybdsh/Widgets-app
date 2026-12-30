@@ -753,7 +753,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             // The aurora is painted once by the window background (see Theme.Widgets);
             // keeping this layer transparent avoids a full-screen overdraw.
-            background = Color.TRANSPARENT
+            background = ColorDrawable(Color.TRANSPARENT)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
