@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Aurora Obsidian palette -->
+    <color name="aurora_bg">#080A12</color>
+    <color name="aurora_surface">#121629</color>
+    <color name="aurora_surface_high">#1B213A</color>
+    <color name="aurora_stroke">#2B3352</color>
+    <color name="aurora_text">#F7F8FF</color>
+    <color name="aurora_text_sub">#A3ACC8</color>
+    <color name="aurora_text_muted">#737D9B</color>
+    <color name="aurora_violet">#A78BFA</color>
+    <color name="aurora_indigo">#6366F1</color>
+    <color name="aurora_cyan">#22D3EE</color>
+    <color name="aurora_mint">#34D399</color>
+    <color name="aurora_amber">#FBBF24</color>
+    <color name="aurora_rose">#FB7185</color>
+</resources>

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.Widgets" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/aurora_violet</item>
+        <item name="colorOnPrimary">#0B0B16</item>
+        <item name="colorPrimaryContainer">#2E2554</item>
+        <item name="colorOnPrimaryContainer">#EDE9FE</item>
+        <item name="colorSecondary">@color/aurora_cyan</item>
+        <item name="colorOnSecondary">#06222A</item>
+        <item name="colorSecondaryContainer">#123948</item>
+        <item name="colorOnSecondaryContainer">#CFFAFE</item>
+        <item name="colorTertiary">@color/aurora_mint</item>
+        <item name="colorOnTertiary">#062A1E</item>
+        <item name="colorSurface">@color/aurora_surface</item>
+        <item name="colorSurfaceVariant">@color/aurora_surface_high</item>
+        <item name="colorOnSurface">@color/aurora_text</item>
+        <item name="colorOnSurfaceVariant">@color/aurora_text_sub</item>
+        <item name="colorOutline">@color/aurora_stroke</item>
+        <item name="android:windowBackground">@drawable/bg_aurora</item>
+        <item name="android:statusBarColor">@color/aurora_bg</item>
+        <item name="android:navigationBarColor">@color/aurora_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="alertDialogTheme">@style/Theme.Widgets.Dialog</item>
+        <item name="bottomSheetDialogTheme">@style/Theme.Widgets.BottomSheet</item>
+    </style>
+
+    <style name="Theme.Widgets.Dialog" parent="Theme.Material3.Dark.Dialog.Alert">
+        <item name="colorPrimary">@color/aurora_violet</item>
+        <item name="colorPrimaryContainer">#2E2554</item>
+        <item name="colorOnSurface">@color/aurora_text</item>
+        <item name="colorOnSurfaceVariant">@color/aurora_text_sub</item>
+        <item name="colorSurface">#14182B</item>
+        <item name="android:windowBackground">@drawable/bg_dialog</item>
+        <item name="android:background">@null</item>
+        <item name="android:backgroundDimAmount">0.72</item>
+    </style>
+
+    <style name="Theme.Widgets.BottomSheet" parent="Theme.Material3.Dark.BottomSheetDialog">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="bottomSheetStyle">@style/Widget.Widgets.BottomSheet</item>
+    </style>
+
+    <style name="Widget.Widgets.BottomSheet" parent="Widget.Material3.BottomSheet">
+        <item name="android:background">@drawable/bg_sheet</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.Widgets.Sheet</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.Widgets.Sheet</item>
+    </style>
+
+    <style name="ShapeAppearance.Widgets.Sheet" parent="ShapeAppearance.Material3.LargeComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSizeTopLeft">30dp</item>
+        <item name="cornerSizeTopRight">30dp</item>
+        <item name="cornerSizeBottomLeft">0dp</item>
+        <item name="cornerSizeBottomRight">0dp</item>
+    </style>
+
+</resources>

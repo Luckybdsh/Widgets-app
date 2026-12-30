@@ -12,7 +12,7 @@
         android:allowBackup="true"
         android:label="Widgets"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Material3.Dark.NoActionBar">
+        android:theme="@style/Theme.Widgets">
 
         <activity
             android:name=".MainActivity"
