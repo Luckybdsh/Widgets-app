@@ -190,6 +190,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLogger.install(this)
 
         setupTabbedRootLayout()
 
@@ -226,7 +227,14 @@ class MainActivity : AppCompatActivity() {
         populateExploreTemplates()
         selectTab(0)
 
-        btnEditPencil.setOnClickListener { openEditorSheet() }
+        btnEditPencil.setOnClickListener {
+            try {
+                openEditorSheet()
+            } catch (t: Throwable) {
+                CrashLogger.save(this, t)
+                showDiagnostics("Couldn't open the Style panel", t.stackTraceToString())
+            }
+        }
         tvStatusBadge.setOnClickListener { selectTab(1) }
         btnGenerate.setOnClickListener { generate3DesignsWithAI() }
         btnClonePhoto.setOnClickListener { pickImageLauncher.launch("image/*") }
@@ -248,6 +256,30 @@ class MainActivity : AppCompatActivity() {
         }
 
         applyTypography(window.decorView)
+        maybeShowLastCrash()
+    }
+
+    private fun maybeShowLastCrash() {
+        val report = CrashLogger.takeLastCrash(this) ?: return
+        window.decorView.post { showDiagnostics("Last session stopped unexpectedly", report) }
+    }
+
+    private fun showDiagnostics(title: String, details: String) {
+        if (isFinishing || isDestroyed) return
+        try {
+            val message = if (details.length > 4000) details.take(4000) + "\n… (truncated)" else details
+            AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton("Copy details") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("Widgets Studio crash", details))
+                    Toast.makeText(this, "Copied — paste it in the chat", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Dismiss", null)
+                .show()
+        } catch (_: Throwable) {
+        }
     }
 
     private fun styleModernStudioUI() {
@@ -2427,10 +2459,23 @@ class MainActivity : AppCompatActivity() {
             previewHandler.removeCallbacksAndMessages(null)
         }
 
-        applyTypography(view)
-        dialog.show()
-        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
-        dialog.behavior.skipCollapsed = true
+        runCatching { applyTypography(view) }
+
+        try {
+            dialog.show()
+        } catch (t: Throwable) {
+            CrashLogger.save(this, t)
+            showDiagnostics("Couldn't open the Style panel", t.stackTraceToString())
+            return
+        }
+
+        // Expand after the first layout pass so the sheet never starts collapsed.
+        view.post {
+            runCatching {
+                dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+                dialog.behavior.skipCollapsed = true
+            }
+        }
     }
 
     private fun bitmapToBase64(bitmap: Bitmap, maxDim: Int = 1024, quality: Int = 92): String {
