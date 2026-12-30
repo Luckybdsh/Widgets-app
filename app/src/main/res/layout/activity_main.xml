@@ -2,7 +2,7 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#090910"
+    android:background="@color/ws_background"
     android:fillViewport="true"
     android:scrollbars="none">
 
@@ -10,74 +10,119 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingStart="16dp"
-        android:paddingTop="14dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="20dp">
+        android:paddingStart="20dp"
+        android:paddingTop="18dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="28dp">
 
         <!-- Header -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingBottom="14dp">
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:background="@drawable/ws_logo_mark">
+
+                <ImageView
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_ws_widgets" />
+            </FrameLayout>
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
                 <TextView
+                    style="@style/TextAppearance.WidgetsStudio.Title"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Widgets Studio ✨"
-                    android:textColor="#FFFFFF"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Widgets Studio" />
 
                 <TextView
+                    style="@style/TextAppearance.WidgetsStudio.Subtitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="AI-powered multi-tasker widgets"
-                    android:textColor="#8E90A6"
-                    android:textSize="12sp" />
+                    android:layout_marginTop="3dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="AI home-screen widgets" />
             </LinearLayout>
 
             <TextView
                 android:id="@+id/btnEditPencil"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginEnd="8dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="10dp"
+                android:background="@drawable/ws_chip_surface"
+                android:contentDescription="Open widget style editor"
+                android:drawablePadding="7dp"
+                android:drawableStart="@drawable/ic_ws_palette"
                 android:gravity="center"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="🎨 Style"
-                android:textColor="#E4E4E7"
-                android:textSize="12sp"
+                android:includeFontPadding="false"
+                android:minWidth="78dp"
+                android:paddingStart="13dp"
+                android:paddingEnd="13dp"
+                android:text="Style"
+                android:textAllCaps="false"
+                android:textColor="@color/ws_on_surface"
+                android:textSize="13sp"
                 android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Size label + saved badge -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/TextAppearance.WidgetsStudio.SectionLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="WIDGET SIZE" />
 
             <TextView
                 android:id="@+id/tvStatusBadge"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
+                android:layout_height="32dp"
+                android:background="@drawable/ws_badge_saved"
+                android:contentDescription="Open your saved widget library"
+                android:drawablePadding="6dp"
+                android:drawableStart="@drawable/ic_ws_library"
                 android:gravity="center"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="✨ AI Studio"
-                android:textColor="#FDE68A"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingStart="11dp"
+                android:paddingEnd="11dp"
+                android:text="0 saved"
+                android:textAllCaps="false"
+                android:textColor="@color/ws_on_primary_container"
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Size Segmented Selector -->
+        <!-- Size segmented selector -->
         <LinearLayout
             android:id="@+id/sizeSelectorBar"
             android:layout_width="match_parent"
-            android:layout_height="42dp"
-            android:layout_marginBottom="14dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="9dp"
+            android:background="@drawable/ws_segmented_bar"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="4dp">
@@ -87,10 +132,13 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
+                android:ellipsize="end"
                 android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="Small (2×2)"
-                android:textColor="#9CA3AF"
-                android:textSize="12sp"
+                android:textColor="@color/ws_on_surface_variant"
+                android:textSize="12.5sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -98,10 +146,13 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1.2"
+                android:ellipsize="end"
                 android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="Medium (4×2) • Active"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textColor="@color/ws_on_surface"
+                android:textSize="12.5sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -109,89 +160,148 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
+                android:ellipsize="end"
                 android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="Large (4×4)"
-                android:textColor="#9CA3AF"
-                android:textSize="12sp"
+                android:textColor="@color/ws_on_surface_variant"
+                android:textSize="12.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Main Preview Stage Card -->
+        <!-- Live preview stage -->
         <LinearLayout
             android:id="@+id/previewCardContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/ws_card_surface"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/TextAppearance.WidgetsStudio.SectionLabel"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="LIVE PREVIEW" />
+
+                <TextView
+                    style="@style/TextAppearance.WidgetsStudio.BodySmall"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Home screen" />
+            </LinearLayout>
 
             <FrameLayout
                 android:layout_width="match_parent"
-                android:layout_height="230dp">
+                android:layout_height="238dp"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/ws_preview_stage"
+                android:padding="8dp">
 
                 <ImageView
                     android:id="@+id/activeWidgetPreview"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:contentDescription="Active Widget Preview"
+                    android:contentDescription="Active widget preview"
                     android:scaleType="fitCenter" />
             </FrameLayout>
 
-            <!-- 3-Variant Thumbnail Strip -->
+            <!-- Generated variant thumbnails are added by MainActivity. -->
             <LinearLayout
                 android:id="@+id/variantStripContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="12dp"
                 android:gravity="center"
                 android:orientation="horizontal"
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Green Gradient CTA -->
         <TextView
             android:id="@+id/btnSave"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="56dp"
             android:layout_marginTop="14dp"
+            android:background="@drawable/ws_btn_save"
+            android:contentDescription="Place or sync this widget on the home screen"
+            android:drawablePadding="10dp"
+            android:drawableStart="@drawable/ic_ws_home"
             android:gravity="center"
-            android:text="🏠  Place / Sync on Home Screen   →"
-            android:textColor="#FFFFFF"
+            android:includeFontPadding="false"
+            android:text="Place on home screen"
+            android:textAllCaps="false"
+            android:textColor="@android:color/white"
             android:textSize="15sp"
             android:textStyle="bold" />
 
-        <!-- Create with AI Card -->
+        <!-- AI creator -->
         <LinearLayout
             android:id="@+id/aiCreatorCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
+            android:background="@drawable/ws_card_surface"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="18dp">
 
-            <TextView
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="✨ Create with AI"
-                android:textColor="#FFFFFF"
-                android:textSize="16sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:layout_marginBottom="10dp"
-                android:text="Try: &quot;Multi-tasker widget with clock, weather, battery &amp; calendar&quot;"
-                android:textColor="#8E90A6"
-                android:textSize="12sp" />
+                <FrameLayout
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:background="@drawable/ws_icon_bubble_primary">
 
-            <!-- Prompt Box with Voice & Enhance -->
+                    <ImageView
+                        android:layout_width="23dp"
+                        android:layout_height="23dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_ws_sparkles" />
+                </FrameLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/TextAppearance.WidgetsStudio.Headline"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Create with AI" />
+
+                    <TextView
+                        style="@style/TextAppearance.WidgetsStudio.Subtitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="Describe it, refine it, or speak it" />
+                </LinearLayout>
+            </LinearLayout>
+
             <LinearLayout
                 android:id="@+id/promptInputBox"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/ws_prompt_box"
                 android:orientation="vertical"
-                android:padding="10dp">
+                android:padding="12dp">
 
                 <EditText
                     android:id="@+id/etPrompt"
@@ -199,50 +309,66 @@
                     android:layout_height="wrap_content"
                     android:background="@android:color/transparent"
                     android:gravity="top|start"
-                    android:hint="Describe your widget..."
+                    android:hint="Describe your widget…"
                     android:inputType="textMultiLine|textCapSentences"
+                    android:lineSpacingMultiplier="1.15"
                     android:maxLines="4"
                     android:minLines="2"
                     android:padding="4dp"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#71717A"
-                    android:textSize="14sp" />
+                    android:textColor="@color/ws_on_surface"
+                    android:textColorHint="@color/ws_on_surface_faint"
+                    android:textSize="15sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="8dp"
                     android:gravity="end|center_vertical"
                     android:orientation="horizontal">
 
                     <TextView
                         android:id="@+id/btnVoicePrompt"
-                        android:layout_width="34dp"
-                        android:layout_height="32dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:background="@drawable/ws_icon_button_circle"
+                        android:contentDescription="Voice input"
+                        android:drawableStart="@drawable/ic_ws_mic"
                         android:gravity="center"
-                        android:text="🎤"
-                        android:textSize="15sp" />
+                        android:includeFontPadding="false"
+                        android:text="" />
 
                     <TextView
                         android:id="@+id/btnEnhancePrompt"
                         android:layout_width="wrap_content"
-                        android:layout_height="32dp"
+                        android:layout_height="42dp"
+                        android:layout_marginStart="10dp"
+                        android:background="@drawable/ws_chip_surface"
+                        android:drawablePadding="7dp"
+                        android:drawableStart="@drawable/ic_ws_sparkles"
                         android:gravity="center"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
-                        android:text="✨ Enhance Prompt"
-                        android:textColor="#E4E4E7"
-                        android:textSize="12sp"
+                        android:includeFontPadding="false"
+                        android:minWidth="136dp"
+                        android:paddingStart="13dp"
+                        android:paddingEnd="13dp"
+                        android:text="Enhance prompt"
+                        android:textAllCaps="false"
+                        android:textColor="@color/ws_on_surface"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Quick-Prompt Chips -->
+            <TextView
+                style="@style/TextAppearance.WidgetsStudio.SectionLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="SUGGESTIONS" />
+
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
                 android:scrollbars="none">
 
                 <LinearLayout
@@ -252,32 +378,40 @@
                     android:orientation="horizontal" />
             </HorizontalScrollView>
 
-            <!-- Generate 3 Designs Gradient Button -->
             <TextView
                 android:id="@+id/btnGenerate"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="12dp"
+                android:layout_height="54dp"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/ws_btn_primary"
+                android:drawablePadding="10dp"
+                android:drawableStart="@drawable/ic_ws_sparkles"
                 android:gravity="center"
-                android:text="✨  Generate 3 Designs"
-                android:textColor="#FFFFFF"
+                android:includeFontPadding="false"
+                android:text="Generate 3 designs"
+                android:textAllCaps="false"
+                android:textColor="@android:color/white"
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
-            <!-- Clone Widget from Photo Button -->
             <TextView
                 android:id="@+id/btnClonePhoto"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="52dp"
                 android:layout_marginTop="10dp"
+                android:background="@drawable/ws_outline_button"
+                android:drawablePadding="10dp"
+                android:drawableStart="@drawable/ic_ws_camera"
                 android:gravity="center"
-                android:text="📷  Clone Widget from Photo"
-                android:textColor="#FFFFFF"
+                android:includeFontPadding="false"
+                android:text="Clone from photo"
+                android:textAllCaps="false"
+                android:textColor="@color/ws_on_surface"
                 android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Hidden legacy gallery hooks kept for safety -->
+        <!-- Kept hidden for compatibility with existing MainActivity lookups. -->
         <TextView
             android:id="@+id/tvGalleryLabel"
             android:layout_width="wrap_content"

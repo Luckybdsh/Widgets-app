@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.WidgetsStudio" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/ws_background</item>
+        <item name="android:colorBackground">@color/ws_background</item>
+        <item name="android:textColorPrimary">@color/ws_on_surface</item>
+        <item name="android:textColorSecondary">@color/ws_on_surface_variant</item>
+        <item name="android:statusBarColor">@color/ws_background</item>
+        <item name="android:navigationBarColor">@color/ws_surface</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+
+        <item name="colorPrimary">@color/ws_primary</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorPrimaryContainer">@color/ws_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/ws_on_primary_container</item>
+        <item name="colorSecondary">@color/ws_secondary</item>
+        <item name="colorOnSecondary">@color/ws_background</item>
+        <item name="colorSecondaryContainer">@color/ws_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/ws_on_secondary_container</item>
+        <item name="colorSurface">@color/ws_surface</item>
+        <item name="colorOnSurface">@color/ws_on_surface</item>
+        <item name="colorSurfaceVariant">@color/ws_surface_elevated</item>
+        <item name="colorOnSurfaceVariant">@color/ws_on_surface_variant</item>
+        <item name="colorOutline">@color/ws_surface_stroke_strong</item>
+        <item name="colorError">@color/ws_error</item>
+        <item name="colorOnError">@android:color/white</item>
+    </style>
+
+    <style name="Theme.WidgetsStudio.BottomSheet" parent="Theme.Material3.Dark.BottomSheetDialog">
+        <item name="android:windowBackground">@color/ws_surface</item>
+        <item name="colorSurface">@color/ws_surface</item>
+        <item name="colorOnSurface">@color/ws_on_surface</item>
+    </style>
+</resources>
