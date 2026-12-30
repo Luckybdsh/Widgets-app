@@ -1081,8 +1081,8 @@ object HtmlWidgetRenderer {
         }
 
         try {
-            web.postVisualStateCallback(object : WebView.VisualStateCallback() {
-                override fun onComplete(view: WebView?) {
+            web.postVisualStateCallback(task.sequence, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestCode: Long) {
                     mainHandler.post { captureCurrent(task) }
                 }
             })
