@@ -27,7 +27,7 @@
         <item name="colorOnError">@android:color/white</item>
     </style>
 
-    <style name="Theme.WidgetsStudio.BottomSheet" parent="Theme.Material3.BottomSheetDialog">
+    <style name="Theme.WidgetsStudio.BottomSheet" parent="Theme.Material3.Dark.BottomSheetDialog">
         <item name="android:windowBackground">@color/ws_surface</item>
         <item name="colorSurface">@color/ws_surface</item>
         <item name="colorOnSurface">@color/ws_on_surface</item>
