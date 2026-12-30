@@ -58,7 +58,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnGenerate: TextView
     private lateinit var btnClonePhoto: TextView
     private lateinit var btnSave: TextView
-    private lateinit var btnVoicePrompt: TextView
+    private lateinit var btnVoicePrompt: FrameLayout
     private lateinit var btnEnhancePrompt: TextView
     private lateinit var promptChipsRow: LinearLayout
     private lateinit var variantStripContainer: LinearLayout
@@ -83,9 +83,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navExploreTab: LinearLayout
     private lateinit var navSettingsTab: LinearLayout
 
-    private var btnRegeneratePreview: TextView? = null
+    private var btnRegeneratePreview: View? = null
     private var btnAiEditPreview: TextView? = null
-    private var btnUndoPreview: TextView? = null
+    private var btnUndoPreview: View? = null
     private var btnZonesBadge: TextView? = null
 
     private var previewLoadingOverlay: LinearLayout? = null
@@ -257,7 +257,6 @@ class MainActivity : AppCompatActivity() {
 
         tintStartIcon(btnEditPencil, "#63D5C5")
         tintStartIcon(tvStatusBadge, "#63D5C5")
-        tintStartIcon(btnVoicePrompt, "#A79BFF")
         tintStartIcon(btnEnhancePrompt, "#63D5C5")
         tintStartIcon(btnClonePhoto, "#A79BFF")
     }
@@ -795,6 +794,7 @@ class MainActivity : AppCompatActivity() {
             text = "Backup"
             setTextColor(Color.WHITE)
             textSize = 12f
+            includeFontPadding = false
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             setPadding(dp(13), dp(10), dp(13), dp(10))
@@ -816,6 +816,7 @@ class MainActivity : AppCompatActivity() {
             text = "Import"
             setTextColor(Color.WHITE)
             textSize = 12f
+            includeFontPadding = false
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             setPadding(dp(13), dp(10), dp(13), dp(10))
@@ -958,6 +959,7 @@ class MainActivity : AppCompatActivity() {
                         text = "Retry"
                         setTextColor(Color.WHITE)
                         textSize = 13f
+                        includeFontPadding = false
                         setTypeface(null, Typeface.BOLD)
                         gravity = Gravity.CENTER
                         setPadding(dp(18), dp(10), dp(18), dp(10))
@@ -1502,9 +1504,33 @@ class MainActivity : AppCompatActivity() {
         sizeDp: Int = 38,
         textSp: Float = 18f,
         iconRes: Int = 0
-    ): TextView {
+    ): View {
+        if (iconRes != 0) {
+            return FrameLayout(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor(bgColorHex))
+                    setStroke(dp(1), Color.parseColor(strokeColorHex))
+                }
+                elevation = dp(8).toFloat()
+                layoutParams = FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+
+                val iconSizeDp = (sizeDp * 0.58f).toInt().coerceIn(14, 24)
+                val icon = ImageView(this@MainActivity).apply {
+                    setImageResource(iconRes)
+                    setColorFilter(Color.parseColor(textColorHex))
+                    layoutParams = FrameLayout.LayoutParams(
+                        dp(iconSizeDp),
+                        dp(iconSizeDp),
+                        Gravity.CENTER
+                    )
+                }
+                addView(icon)
+            }
+        }
+
         return TextView(this).apply {
-            text = if (iconRes == 0) symbol else ""
+            text = symbol
             setTextColor(Color.parseColor(textColorHex))
             textSize = textSp
             includeFontPadding = false
@@ -1517,10 +1543,6 @@ class MainActivity : AppCompatActivity() {
             }
             elevation = dp(8).toFloat()
             layoutParams = FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
-            if (iconRes != 0) {
-                applyStartIcon(this, iconRes)
-                compoundDrawablePadding = 0
-            }
         }
     }
 
@@ -1561,6 +1583,7 @@ class MainActivity : AppCompatActivity() {
             text = "Tap zones"
             setTextColor(Color.parseColor("#F5F5F7"))
             textSize = 12f
+            includeFontPadding = false
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(6), dp(12), dp(6))
@@ -1588,6 +1611,7 @@ class MainActivity : AppCompatActivity() {
             text = "AI Edit"
             setTextColor(Color.WHITE)
             textSize = 12f
+            includeFontPadding = false
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             setPadding(dp(14), dp(8), dp(14), dp(8))
@@ -2190,6 +2214,7 @@ class MainActivity : AppCompatActivity() {
             val btnPickPhoto = Button(this).apply {
                 text = "Background photo"
                 textSize = 13f
+                includeFontPadding = false
                 setTextColor(Color.WHITE)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
@@ -2209,6 +2234,7 @@ class MainActivity : AppCompatActivity() {
             val btnClearPhoto = Button(this).apply {
                 text = "Clear photo"
                 textSize = 13f
+                includeFontPadding = false
                 setTextColor(Color.parseColor("#FB8A7A"))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
