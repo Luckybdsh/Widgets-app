@@ -88,6 +88,8 @@ class MainActivity : AppCompatActivity() {
 
     private var exploreLoading = false
     private var exploreLoaded = false
+    private var lastLibrarySnapshot: List<WidgetConfig>? = null
+    private var libraryNeedsRefresh = true
     private var btnRegeneratePreview: View? = null
     private var btnAiEditPreview: TextView? = null
     private var btnUndoPreview: View? = null
@@ -213,8 +215,9 @@ class MainActivity : AppCompatActivity() {
         updateSizeSelectorUI()
 
         updateActivePreview()
+        // Library and Explore are built lazily when their tabs are first shown.
+        // Rendering both hidden grids during startup was a major ANR source.
         refreshLibraryUI()
-        populateExploreTemplates()
         selectTab(0)
 
         btnEditPencil.setOnClickListener { openEditorSheet() }
@@ -1982,11 +1985,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshLibraryUI() {
         if (!::libraryContainer.isInitialized) return
-        libraryContainer.removeAllViews()
         val library = WidgetPrefs.loadLibrary(this)
         if (::tvStatusBadge.isInitialized) {
             tvStatusBadge.text = "${library.size} Saved"
         }
+
+        val snapshot = library.toList()
+        val libraryVisible = ::libraryTabView.isInitialized && libraryTabView.visibility == View.VISIBLE
+        if (!libraryVisible) {
+            // Defer all thumbnail rendering until the user actually opens Library.
+            if (snapshot != lastLibrarySnapshot || libraryContainer.childCount == 0) {
+                libraryNeedsRefresh = true
+            }
+            return
+        }
+        if (!libraryNeedsRefresh && snapshot == lastLibrarySnapshot && libraryContainer.childCount > 0) {
+            return
+        }
+        lastLibrarySnapshot = snapshot
+        libraryNeedsRefresh = false
+        libraryContainer.removeAllViews()
 
         if (library.isEmpty()) {
             val emptyCard = LinearLayout(this).apply {

@@ -638,9 +638,18 @@ object HtmlWidgetRenderer {
             </html>
         """.trimIndent()
 
-        val task = RenderTask(context, fullDoc, w, h, config, token, onReady)
+        // The document already contains the live values for this minute. Keying
+        // by its hash (plus size and frame settings) lets repeated previews and
+        // rebuilt grids reuse the finished bitmap instead of rasterising again.
+        val cacheKey = "${w}x$h|${config.radius}|${config.stylePreset}|${config.bgPhotoPath}|${fullDoc.hashCode()}"
+        val task = RenderTask(context, fullDoc, w, h, config, token, cacheKey, onReady)
 
         mainHandler.post {
+            val cached = renderCache[cacheKey]
+            if (cached != null && !cached.isRecycled) {
+                try { onReady(cached) } catch (_: Throwable) { }
+                return@post
+            }
             pendingTasks.addLast(task)
             pumpQueue()
         }
@@ -664,6 +673,7 @@ object HtmlWidgetRenderer {
         val h: Int,
         val config: WidgetConfig,
         val token: String,
+        val cacheKey: String,
         val onReady: (Bitmap) -> Unit
     )
 
@@ -673,6 +683,7 @@ object HtmlWidgetRenderer {
     private var sharedWebView: WebView? = null
     private var taskDelivered = false
     private var timeoutRunnable: Runnable? = null
+    private val renderCache = LinkedHashMap<String, Bitmap>()
 
     private const val RENDER_TIMEOUT_MS = 6000L
     private const val PAGE_SETTLE_MS = 900L
@@ -702,7 +713,10 @@ object HtmlWidgetRenderer {
                 }, "AndroidBridge")
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
-                        mainHandler.postDelayed({ deliverCurrent(activeTask?.token) }, PAGE_SETTLE_MS)
+                        // Capture this page's token now. Reading activeTask when the
+                        // delayed runnable runs could complete the *next* render early.
+                        val finishedToken = activeTask?.token ?: return
+                        mainHandler.postDelayed({ deliverCurrent(finishedToken) }, PAGE_SETTLE_MS)
                     }
                 }
             }
@@ -791,6 +805,13 @@ object HtmlWidgetRenderer {
                 try { raw.recycle() } catch (_: Throwable) { }
             }
             mainHandler.post {
+                if (!finalBmp.isRecycled) {
+                    renderCache[task.cacheKey] = finalBmp
+                    while (renderCache.size > 24) {
+                        val eldestKey = renderCache.entries.first().key
+                        renderCache.remove(eldestKey)
+                    }
+                }
                 try { task.onReady(finalBmp) } catch (_: Throwable) { }
                 activeTask = null
                 pumpQueue()
