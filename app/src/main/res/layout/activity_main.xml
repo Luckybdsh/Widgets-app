@@ -326,16 +326,21 @@
                     android:gravity="end|center_vertical"
                     android:orientation="horizontal">
 
-                    <TextView
+                    <FrameLayout
                         android:id="@+id/btnVoicePrompt"
                         android:layout_width="42dp"
                         android:layout_height="42dp"
                         android:background="@drawable/ws_icon_button_circle"
-                        android:contentDescription="Voice input"
-                        android:drawableStart="@drawable/ic_ws_mic"
-                        android:gravity="center"
-                        android:includeFontPadding="false"
-                        android:text="" />
+                        android:contentDescription="Voice input">
+
+                        <ImageView
+                            android:layout_width="23dp"
+                            android:layout_height="23dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_ws_mic"
+                            android:tint="#A79BFF" />
+                    </FrameLayout>
 
                     <TextView
                         android:id="@+id/btnEnhancePrompt"
