@@ -27,7 +27,16 @@ jobs:
       - name: Build Debug APK
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: gradle assembleDebug
+        run: |
+          set +e
+          gradle assembleDebug > build.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            grep -aE '^e: |error:|ERROR|FAILURE|What went wrong' build.log | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}' > /tmp/msg.txt
+            echo "::error title=Gradle build failed::$(cat /tmp/msg.txt)"
+          fi
+          cat build.log
+          exit $code
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
