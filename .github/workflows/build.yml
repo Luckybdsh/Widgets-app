@@ -4,6 +4,14 @@ on:
   push:
     branches: [ "main" ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional: publish app-debug.apk to a GitHub release with this tag (e.g. V1.1)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -34,3 +42,19 @@ jobs:
         with:
           name: Widgets-App-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish APK to release
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" \
+              --target "$GITHUB_SHA" \
+              --title "Widgets Studio $TAG" \
+              --notes "Debug APK built from $GITHUB_REF_NAME ($GITHUB_SHA)."
+          fi

@@ -52,7 +52,7 @@ object WidgetDesigner {
         current: WidgetConfig,
         ask: (JSONObject) -> String
     ): WidgetConfig {
-        val png = render(context, current.copy(aspectRatio = aspect, bgPhotoPath = "", alpha = 255))
+        val png = render(context, current.copy(aspectRatio = aspect, bgPhotoPath = "", widgetAlpha = 255, photoAlpha = 255))
         val text = brief(request, aspect, "A clearly different layout and palette from the current widget.") +
             "\n\nThe user rejected the current widget" + (if (png != null) " (shown in the image)" else "") +
             ". Fix its weaknesses and do not repeat its composition. Current HTML:\n" + current.html
