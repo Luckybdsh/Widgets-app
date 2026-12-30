@@ -937,7 +937,7 @@ class MainActivity : AppCompatActivity() {
         }
         exploreContainer.addView(loadingTv)
 
-        ExploreWidgets.fetchAll(forceRefresh) { templates ->
+        ExploreWidgets.fetchAll(this, forceRefresh) { templates ->
             runOnUiThread {
                 exploreContainer.removeAllViews()
 
