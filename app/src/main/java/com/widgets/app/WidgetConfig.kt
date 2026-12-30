@@ -45,7 +45,18 @@ data class WidgetConfig(
     val quickAction: String = "",
     val hotspots: List<Hotspot> = emptyList(),
     val stylePreset: String = "minimal",
-    val alpha: Int = 255,
+    // --- Opacity stack (all 0..255) -------------------------------------
+    // bgAlpha     : opacity of the widget card background (gradient/solid fill)
+    // widgetAlpha : opacity of the whole widget (background + photo + content)
+    // photoAlpha  : opacity of the custom background photo layer
+    val bgAlpha: Int = 255,
+    val widgetAlpha: Int = 255,
+    val photoAlpha: Int = 255,
+    // Background photo blur strength (0..24) and frame glow/shadow strength (0..100)
+    val bgBlur: Int = 0,
+    val frameGlow: Int = 0,
+    // Typography preset: "auto" (keep the design's own fonts) | "modern" | "hand" | "digital" | "serif"
+    val fontPreset: String = "auto",
     val radius: Int = 40,
     val bgPhotoPath: String = ""
 ) {
@@ -139,7 +150,14 @@ object WidgetPrefs {
         }
         put("hotspots", hsArr)
         put("stylePreset", config.stylePreset)
-        put("alpha", config.alpha)
+        // Legacy single-alpha key kept for share codes / older installs.
+        put("alpha", config.bgAlpha)
+        put("bgAlpha", config.bgAlpha)
+        put("widgetAlpha", config.widgetAlpha)
+        put("photoAlpha", config.photoAlpha)
+        put("bgBlur", config.bgBlur)
+        put("frameGlow", config.frameGlow)
+        put("fontPreset", config.fontPreset)
         put("radius", config.radius)
         put("bgPhotoPath", config.bgPhotoPath)
     }
@@ -165,6 +183,12 @@ object WidgetPrefs {
                 }
             }
         }
+        val bgPhoto = obj.optString("bgPhotoPath", "")
+        // Migration: designs saved before the split-opacity update only had `alpha`.
+        // Those with a photo always rendered their card background at ~45% so the
+        // photo stayed visible — keep that look until the user moves the sliders.
+        val legacyAlpha = obj.optInt("alpha", 255).coerceIn(0, 255)
+        val defaultBgAlpha = if (bgPhoto.isNotBlank() && !obj.has("bgAlpha")) 115 else legacyAlpha
         return WidgetConfig(
             id = obj.optString("id", "").ifBlank { UUID.randomUUID().toString() },
             html = if (rawHtml.isNotBlank()) rawHtml else WidgetConfig.DEFAULT_HTML,
@@ -172,9 +196,14 @@ object WidgetPrefs {
             quickAction = obj.optString("quickAction", ""),
             hotspots = hotspotsList,
             stylePreset = obj.optString("stylePreset", "minimal"),
-            alpha = obj.optInt("alpha", 255).coerceIn(0, 255),
+            bgAlpha = obj.optInt("bgAlpha", defaultBgAlpha).coerceIn(0, 255),
+            widgetAlpha = obj.optInt("widgetAlpha", 255).coerceIn(0, 255),
+            photoAlpha = obj.optInt("photoAlpha", 255).coerceIn(0, 255),
+            bgBlur = obj.optInt("bgBlur", 0).coerceIn(0, 24),
+            frameGlow = obj.optInt("frameGlow", 0).coerceIn(0, 100),
+            fontPreset = obj.optString("fontPreset", "auto"),
             radius = obj.optInt("radius", 40).coerceIn(0, 120),
-            bgPhotoPath = obj.optString("bgPhotoPath", "")
+            bgPhotoPath = bgPhoto
         )
     }
 
@@ -287,6 +316,22 @@ object HtmlWidgetRenderer {
     """
 
     private fun colorToHex(color: Int): String = String.format("#%06X", 0xFFFFFF and color)
+
+    /** Font family used by the "FONT STYLE" chips in the style sheet. */
+    fun fontFamilyForPreset(preset: String): String = when (preset.lowercase(Locale.US)) {
+        "hand" -> "'DotGothic16'"
+        "digital" -> "'JetBrains Mono'"
+        "serif" -> "'Playfair Display'"
+        "modern" -> "'Plus Jakarta Sans'"
+        else -> ""
+    }
+
+    private fun fontOverrideCss(preset: String): String {
+        val family = fontFamilyForPreset(preset)
+        // "auto" keeps whatever typography the design itself declares.
+        if (family.isBlank()) return ""
+        return "#widget-stage, #widget-stage * { font-family: $family, 'Inter', sans-serif !important; }"
+    }
 
     private fun getDynamicPalette(context: Context): DynamicPalette {
         val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -534,9 +579,12 @@ object HtmlWidgetRenderer {
         val stageHCss = String.format(Locale.US, "%.2f", stageH)
         val scaleCss = String.format(Locale.US, "%.4f", scale)
 
-        val hasBgPhoto = config.bgPhotoPath.isNotBlank() && File(config.bgPhotoPath).exists()
-        val effectiveBgAlpha = if (hasBgPhoto) 0.45f else (config.alpha.coerceIn(0, 255) / 255f)
+        // Card background opacity is now fully user controlled (0..255).
+        val effectiveBgAlpha = config.bgAlpha.coerceIn(0, 255) / 255f
         val bgAlphaCss = String.format(Locale.US, "%.2f", effectiveBgAlpha)
+        val fontCss = fontOverrideCss(config.fontPreset)
+        // Blur the photo natively (rendered in applyFrameEffects); only the
+        // card background needs the JS opacity pass below.
         val liveBody = injectLiveValues(context, config.html)
 
         val fullDoc = """
@@ -547,6 +595,7 @@ object HtmlWidgetRenderer {
               <meta name="viewport" content="width=$w, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
               <style>
                 $BUNDLED_FONT_CSS
+                $fontCss
                 * { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
                 html, body {
                   width: ${w}px;
@@ -707,35 +756,41 @@ object HtmlWidgetRenderer {
         val minDim = minOf(w, h).toFloat()
         val rect = RectF(0f, 0f, w.toFloat(), h.toFloat())
         val r = (config.radius.toFloat() * (minDim / 440f)).coerceIn(0f, minDim / 2f)
+        val strokeScale = (minDim / 440f).coerceIn(0.8f, 2.2f)
 
         val clipPath = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
         canvas.save()
         canvas.clipPath(clipPath)
 
-        if (config.bgPhotoPath.isNotBlank()) {
+        // 1. Custom background photo (own opacity + optional blur)
+        val photoAlpha = config.photoAlpha.coerceIn(0, 255)
+        if (config.bgPhotoPath.isNotBlank() && photoAlpha > 0) {
             val file = File(config.bgPhotoPath)
             if (file.exists()) {
                 val bgBmp = BitmapFactory.decodeFile(file.absolutePath)
                 if (bgBmp != null) {
-                    val scale = maxOf(w.toFloat() / bgBmp.width, h.toFloat() / bgBmp.height)
-                    val sw = bgBmp.width * scale
-                    val sh = bgBmp.height * scale
+                    val blurred = blurBitmap(bgBmp, config.bgBlur.coerceIn(0, 24))
+                    val scale = maxOf(w.toFloat() / blurred.width, h.toFloat() / blurred.height)
+                    val sw = blurred.width * scale
+                    val sh = blurred.height * scale
                     val left = (w - sw) / 2f
                     val top = (h - sh) / 2f
                     val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                        alpha = config.alpha.coerceIn(0, 255)
+                        alpha = photoAlpha
                     }
-                    canvas.drawBitmap(bgBmp, null, RectF(left, top, left + sw, top + sh), p)
+                    canvas.drawBitmap(blurred, null, RectF(left, top, left + sw, top + sh), p)
+                    if (blurred !== bgBmp) blurred.recycle()
                     bgBmp.recycle()
                 }
             }
         }
 
+        // 2. Widget content (its card background already honours `bgAlpha`)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(src, 0f, 0f, paint)
         canvas.restore()
 
-        val strokeScale = (minDim / 440f).coerceIn(0.8f, 2.2f)
+        // 3. Visual effect border
         val borderColor = when (config.stylePreset) {
             "neon" -> Color.parseColor("#38BDF8")
             "glass" -> Color.argb(120, 255, 255, 255)
@@ -757,6 +812,68 @@ object HtmlWidgetRenderer {
                 borderPaint
             )
         }
-        return out
+
+        // 4. Glow / shadow halo around the card edge
+        val glow = config.frameGlow.coerceIn(0, 100)
+        if (glow > 0) {
+            val intensity = glow / 100f
+            val glowColor = when (config.stylePreset) {
+                "neon" -> Color.parseColor("#38BDF8")
+                "orb" -> Color.parseColor("#A855F7")
+                "glass" -> Color.parseColor("#FFFFFF")
+                else -> Color.parseColor("#8B7CFF")
+            }
+            val baseWidth = 5f * strokeScale * (0.5f + intensity)
+            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = baseWidth
+                color = glowColor
+                alpha = (150 * intensity).toInt().coerceIn(0, 255)
+                maskFilter = BlurMaskFilter(baseWidth * 1.4f, BlurMaskFilter.Blur.NORMAL)
+            }
+            val glowInset = baseWidth / 2f
+            canvas.drawRoundRect(
+                RectF(glowInset, glowInset, w - glowInset, h - glowInset),
+                (r - glowInset).coerceAtLeast(0f),
+                (r - glowInset).coerceAtLeast(0f),
+                glowPaint
+            )
+        }
+
+        // 5. Whole-widget opacity (fades background, photo, content and frame together)
+        val widgetAlpha = config.widgetAlpha.coerceIn(0, 255)
+        if (widgetAlpha >= 255) return out
+
+        val faded = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val fadePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            alpha = widgetAlpha
+        }
+        Canvas(faded).drawBitmap(out, 0f, 0f, fadePaint)
+        out.recycle()
+        return faded
+    }
+
+    /**
+     * Cheap two-pass box blur: shrink the bitmap, then scale it back up with
+     * bilinear filtering. Fast enough to run on every re-render and gives a
+     * soft, frosted look for custom background photos.
+     */
+    private fun blurBitmap(source: Bitmap, strength: Int): Bitmap {
+        if (strength <= 0) return source
+        var current = source
+        var ownsCurrent = false
+        repeat(2) { pass ->
+            val divisor = 2f + strength * (if (pass == 0) 0.45f else 0.9f)
+            val tw = (current.width / divisor).toInt().coerceAtLeast(1)
+            val th = (current.height / divisor).toInt().coerceAtLeast(1)
+            if (tw >= current.width && th >= current.height) return current
+            val small = Bitmap.createScaledBitmap(current, tw, th, true)
+            val back = Bitmap.createScaledBitmap(small, source.width, source.height, true)
+            if (small !== back && small !== current) small.recycle()
+            if (ownsCurrent) current.recycle()
+            current = back
+            ownsCurrent = true
+        }
+        return current
     }
 }

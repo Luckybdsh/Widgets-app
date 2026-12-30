@@ -22,6 +22,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CountDownTimer
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognizerIntent
 import android.util.Base64
 import android.view.Gravity
@@ -35,6 +37,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.json.JSONArray
 import org.json.JSONObject
@@ -646,11 +649,18 @@ class MainActivity : AppCompatActivity() {
 
                 runOnUiThread {
                     pushUndoState()
-                    activeConfig = activeConfig.copy(bgPhotoPath = outFile.absolutePath)
+                    // If the card background was fully opaque the new photo would be
+                    // invisible, so drop it to a translucent default the first time.
+                    val cardAlpha = if (activeConfig.bgAlpha >= 245) 115 else activeConfig.bgAlpha
+                    activeConfig = activeConfig.copy(
+                        bgPhotoPath = outFile.absolutePath,
+                        bgAlpha = cardAlpha,
+                        photoAlpha = 255
+                    )
                     WidgetPrefs.save(this, activeConfig)
                     updateActivePreview()
                     syncMatchingHomeScreenWidgets(activeConfig)
-                    Toast.makeText(this, "Background photo applied!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Background photo applied! Fine-tune it with the opacity & blur sliders in Style.", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -1861,7 +1871,13 @@ class MainActivity : AppCompatActivity() {
                 val edited = WidgetPrefs.fromJson(JSONObject(rawText)).copy(
                     id = currentSnapshot.id,
                     stylePreset = currentSnapshot.stylePreset,
-                    alpha = currentSnapshot.alpha,
+                    bgAlpha = currentSnapshot.bgAlpha,
+                    widgetAlpha = currentSnapshot.widgetAlpha,
+                    photoAlpha = currentSnapshot.photoAlpha,
+                    bgBlur = currentSnapshot.bgBlur,
+                    frameGlow = currentSnapshot.frameGlow,
+                    fontPreset = currentSnapshot.fontPreset,
+                    radius = currentSnapshot.radius,
                     bgPhotoPath = currentSnapshot.bgPhotoPath
                 )
 
@@ -1947,7 +1963,17 @@ class MainActivity : AppCompatActivity() {
             try {
                 val fresh = WidgetDesigner.redesign(this, request, current.aspectRatio, current) { payload ->
                     callGeminiWithRetry(apiKey, payload)
-                }.copy(bgPhotoPath = current.bgPhotoPath, alpha = current.alpha, stylePreset = current.stylePreset)
+                }.copy(
+                    bgPhotoPath = current.bgPhotoPath,
+                    stylePreset = current.stylePreset,
+                    bgAlpha = current.bgAlpha,
+                    widgetAlpha = current.widgetAlpha,
+                    photoAlpha = current.photoAlpha,
+                    bgBlur = current.bgBlur,
+                    frameGlow = current.frameGlow,
+                    fontPreset = current.fontPreset,
+                    radius = current.radius
+                )
 
                 runOnUiThread {
                     hidePreviewLoading()
@@ -2195,10 +2221,35 @@ class MainActivity : AppCompatActivity() {
         val view = layoutInflater.inflate(R.layout.dialog_edit_widget, null)
         dialog.setContentView(view)
 
+        val rgFont = view.findViewById<RadioGroup>(R.id.editRgFont)
         val rgStyle = view.findViewById<RadioGroup>(R.id.editRgStyle)
-        val seekAlpha = view.findViewById<SeekBar>(R.id.editSeekAlpha)
+        val seekBgAlpha = view.findViewById<SeekBar>(R.id.editSeekBgAlpha)
+        val seekWidgetAlpha = view.findViewById<SeekBar>(R.id.editSeekWidgetAlpha)
+        val seekPhotoAlpha = view.findViewById<SeekBar>(R.id.editSeekPhotoAlpha)
+        val seekBlur = view.findViewById<SeekBar>(R.id.editSeekBlur)
+        val seekGlow = view.findViewById<SeekBar>(R.id.editSeekGlow)
         val seekRadius = view.findViewById<SeekBar>(R.id.editSeekRadius)
+        val tvBgAlpha = view.findViewById<TextView>(R.id.editValueBgAlpha)
+        val tvWidgetAlpha = view.findViewById<TextView>(R.id.editValueWidgetAlpha)
+        val tvPhotoAlpha = view.findViewById<TextView>(R.id.editValuePhotoAlpha)
+        val tvBlur = view.findViewById<TextView>(R.id.editValueBlur)
+        val tvGlow = view.findViewById<TextView>(R.id.editValueGlow)
         val btnDone = view.findViewById<Button>(R.id.btnEditDone)
+
+        // Live preview with a small debounce so dragging a slider stays smooth.
+        val previewHandler = Handler(Looper.getMainLooper())
+        var previewToken = 0
+        var pendingPreview: Runnable? = null
+        fun schedulePreview(delayMs: Long = 150L) {
+            pendingPreview?.let { previewHandler.removeCallbacks(it) }
+            previewToken += 1
+            val token = previewToken
+            val runnable = Runnable {
+                if (token == previewToken) updateActivePreview()
+            }
+            pendingPreview = runnable
+            previewHandler.postDelayed(runnable, delayMs)
+        }
 
         val sheetContainer = (btnDone.parent as? LinearLayout)
         if (sheetContainer != null) {
@@ -2208,7 +2259,7 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, dp(12), 0, dp(12)) }
+                ).apply { setMargins(0, 0, 0, dp(12)) }
             }
 
             val btnPickPhoto = Button(this).apply {
@@ -2225,6 +2276,7 @@ class MainActivity : AppCompatActivity() {
                     setMargins(0, 0, dp(8), 0)
                 }
                 setOnClickListener {
+                    previewHandler.removeCallbacksAndMessages(null)
                     dialog.dismiss()
                     pickBgPhotoLauncher.launch("image/*")
                 }
@@ -2258,6 +2310,54 @@ class MainActivity : AppCompatActivity() {
             sheetContainer.addView(photoRow, doneIdx)
         }
 
+        fun percentOf(value: Int): Int =
+            ((value.coerceIn(0, 255) / 255f) * 100f).toInt().coerceIn(0, 100)
+
+        fun renderLabels() {
+            tvBgAlpha.text = "${percentOf(seekBgAlpha.progress)}%"
+            tvWidgetAlpha.text = "${percentOf(seekWidgetAlpha.progress)}%"
+            tvPhotoAlpha.text = "${percentOf(seekPhotoAlpha.progress)}%"
+            tvBlur.text = if (seekBlur.progress == 0) "OFF" else "BLUR ${seekBlur.progress}"
+            tvGlow.text = if (seekGlow.progress == 0) "OFF" else "${seekGlow.progress}%"
+        }
+
+        fun checkedFontPreset(): String = when (rgFont.checkedRadioButtonId) {
+            R.id.editFontModern -> "modern"
+            R.id.editFontHand -> "hand"
+            R.id.editFontDigital -> "digital"
+            R.id.editFontSerif -> "serif"
+            else -> "auto"
+        }
+
+        fun checkedStylePreset(): String = when (rgStyle.checkedRadioButtonId) {
+            R.id.editStyleNeon -> "neon"
+            R.id.editStyleGlass -> "glass"
+            R.id.editStyleMinimal -> "minimal"
+            else -> "orb"
+        }
+
+        fun applyLiveValues() {
+            activeConfig = activeConfig.copy(
+                fontPreset = checkedFontPreset(),
+                stylePreset = checkedStylePreset(),
+                bgAlpha = seekBgAlpha.progress,
+                widgetAlpha = seekWidgetAlpha.progress,
+                photoAlpha = seekPhotoAlpha.progress,
+                bgBlur = seekBlur.progress,
+                frameGlow = seekGlow.progress,
+                radius = seekRadius.progress
+            )
+        }
+
+        rgFont.check(
+            when (activeConfig.fontPreset) {
+                "modern" -> R.id.editFontModern
+                "hand" -> R.id.editFontHand
+                "digital" -> R.id.editFontDigital
+                "serif" -> R.id.editFontSerif
+                else -> R.id.editFontAuto
+            }
+        )
         rgStyle.check(
             when (activeConfig.stylePreset) {
                 "neon" -> R.id.editStyleNeon
@@ -2266,36 +2366,55 @@ class MainActivity : AppCompatActivity() {
                 else -> R.id.editStyleOrb
             }
         )
-        seekAlpha.progress = activeConfig.alpha
-        seekRadius.progress = activeConfig.radius
 
-        fun applyLiveEdits() {
-            val style = when (rgStyle.checkedRadioButtonId) {
-                R.id.editStyleNeon -> "neon"
-                R.id.editStyleGlass -> "glass"
-                R.id.editStyleMinimal -> "minimal"
-                else -> "orb"
+        seekBgAlpha.progress = activeConfig.bgAlpha.coerceIn(0, 255)
+        seekWidgetAlpha.progress = activeConfig.widgetAlpha.coerceIn(0, 255)
+        seekPhotoAlpha.progress = activeConfig.photoAlpha.coerceIn(0, 255)
+        seekBlur.progress = activeConfig.bgBlur.coerceIn(0, 24)
+        seekGlow.progress = activeConfig.frameGlow.coerceIn(0, 100)
+        seekRadius.progress = activeConfig.radius.coerceIn(0, 80)
+        renderLabels()
+
+        val styleListener = object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                renderLabels()
+                applyLiveValues()
+                schedulePreview()
             }
-            activeConfig = activeConfig.copy(
-                stylePreset = style,
-                alpha = seekAlpha.progress,
-                radius = seekRadius.progress
-            )
-            updateActivePreview()
+
+            override fun onStartTrackingTouch(sb: SeekBar?) {
+                pushUndoState()
+            }
+
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                renderLabels()
+                applyLiveValues()
+                schedulePreview(40L)
+            }
         }
 
-        rgStyle.setOnCheckedChangeListener { _, _ -> applyLiveEdits() }
-
-        val seekListener = object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {}
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) { applyLiveEdits() }
+        rgFont.setOnCheckedChangeListener { _, _ ->
+            applyLiveValues()
+            schedulePreview()
         }
-        seekAlpha.setOnSeekBarChangeListener(seekListener)
-        seekRadius.setOnSeekBarChangeListener(seekListener)
+        rgStyle.setOnCheckedChangeListener { _, _ ->
+            applyLiveValues()
+            schedulePreview()
+        }
+
+        seekBgAlpha.setOnSeekBarChangeListener(styleListener)
+        seekWidgetAlpha.setOnSeekBarChangeListener(styleListener)
+        seekPhotoAlpha.setOnSeekBarChangeListener(styleListener)
+        seekBlur.setOnSeekBarChangeListener(styleListener)
+        seekGlow.setOnSeekBarChangeListener(styleListener)
+        seekRadius.setOnSeekBarChangeListener(styleListener)
 
         btnDone.setOnClickListener {
+            previewHandler.removeCallbacksAndMessages(null)
+            applyLiveValues()
             WidgetPrefs.save(this, activeConfig)
+            updateActivePreview()
             val updated = syncMatchingHomeScreenWidgets(activeConfig)
             if (updated > 0) {
                 Toast.makeText(this, "Synced changes to $updated Home Screen widget(s)!", Toast.LENGTH_SHORT).show()
@@ -2303,8 +2422,14 @@ class MainActivity : AppCompatActivity() {
             dialog.dismiss()
         }
 
+        dialog.setOnDismissListener {
+            previewHandler.removeCallbacksAndMessages(null)
+        }
+
         applyTypography(view)
         dialog.show()
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        dialog.behavior.skipCollapsed = true
     }
 
     private fun bitmapToBase64(bitmap: Bitmap, maxDim: Int = 1024, quality: Int = 92): String {
