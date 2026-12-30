@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  RadioButton tint. This MUST live in res/color as a real ColorStateList:
+  a <selector> nested inside a <color> element in values/ compiles to an
+  empty entry and crashes CompoundButton inflation with
+  "Resources$NotFoundException: ... .xml extension required".
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/ws_primary" android:state_checked="true" />
+    <item android:color="@color/ws_on_surface_variant" />
+</selector>

@@ -25,11 +25,4 @@
     <color name="ws_error">#FB7185</color>
     <color name="ws_success">#34D399</color>
     <color name="ws_scrim">#990B0B14</color>
-
-    <color name="ws_radio_tint">
-        <selector>
-            <item android:color="@color/ws_primary" android:state_checked="true" />
-            <item android:color="@color/ws_on_surface_variant" />
-        </selector>
-    </color>
 </resources>
