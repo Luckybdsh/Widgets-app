@@ -2251,15 +2251,16 @@ class MainActivity : AppCompatActivity() {
             previewHandler.postDelayed(runnable, delayMs)
         }
 
-        val sheetContainer = (btnDone.parent as? LinearLayout)
-        if (sheetContainer != null) {
-            val doneIdx = sheetContainer.indexOfChild(btnDone)
+        // Photo picker lives inside the "BACKGROUND PHOTO" card, right under its blur slider.
+        val photoSection = view.findViewById<LinearLayout>(R.id.editPhotoSection)
+        val photoRowHost = photoSection ?: (btnDone.parent as? LinearLayout)
+        if (photoRowHost != null) {
             val photoRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 0, dp(12)) }
+                ).apply { setMargins(0, dp(6), 0, dp(6)) }
             }
 
             val btnPickPhoto = Button(this).apply {
@@ -2307,7 +2308,7 @@ class MainActivity : AppCompatActivity() {
 
             photoRow.addView(btnPickPhoto)
             photoRow.addView(btnClearPhoto)
-            sheetContainer.addView(photoRow, doneIdx)
+            photoRowHost.addView(photoRow)
         }
 
         fun percentOf(value: Int): Int =
