@@ -1,43 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <style name="TextAppearance.WidgetsStudio.Title" parent="">
-        <item name="android:textColor">@color/ws_on_surface</item>
-        <item name="android:textSize">23sp</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:includeFontPadding">false</item>
-    </style>
+<resources xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 60% White & Soft Neutral Canvas -->
+    <color name="ws_background">#F5F7FB</color>
+    <color name="ws_surface">#FFFFFF</color>
+    <color name="ws_surface_elevated">#F1F5F9</color>
+    <color name="ws_surface_high">#E2E8F0</color>
+    <color name="ws_surface_stroke">#E2E8F0</color>
+    <color name="ws_surface_stroke_strong">#CBD5E1</color>
 
-    <style name="TextAppearance.WidgetsStudio.Headline" parent="">
-        <item name="android:textColor">@color/ws_on_surface</item>
-        <item name="android:textSize">17sp</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:includeFontPadding">false</item>
-    </style>
+    <!-- 30% Royal Cobalt Blue -->
+    <color name="ws_primary">#1D4ED8</color>
+    <color name="ws_primary_dark">#173EB5</color>
+    <color name="ws_primary_light">#1E52E0</color>
+    <color name="ws_primary_container">#EFF6FF</color>
+    <color name="ws_on_primary_container">#1D4ED8</color>
 
-    <style name="TextAppearance.WidgetsStudio.Subtitle" parent="">
-        <item name="android:textColor">@color/ws_on_surface_variant</item>
-        <item name="android:textSize">13sp</item>
-        <item name="android:includeFontPadding">false</item>
-    </style>
+    <!-- 10% Warm Golden Yellow (High-Impact Accents ONLY) -->
+    <color name="ws_accent_yellow">#FACC15</color>
+    <color name="ws_accent_yellow_pressed">#EAB308</color>
 
-    <style name="TextAppearance.WidgetsStudio.SectionLabel" parent="">
-        <item name="android:textColor">@color/ws_on_surface_variant</item>
-        <item name="android:textSize">11sp</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:letterSpacing">0.08</item>
-        <item name="android:includeFontPadding">false</item>
-    </style>
+    <!-- Secondary / Semantic -->
+    <color name="ws_secondary">#1D4ED8</color>
+    <color name="ws_secondary_dark">#173EB5</color>
+    <color name="ws_secondary_container">#EFF6FF</color>
+    <color name="ws_on_secondary_container">#1D4ED8</color>
 
-    <style name="TextAppearance.WidgetsStudio.Body" parent="">
-        <item name="android:textColor">@color/ws_on_surface</item>
-        <item name="android:textSize">15sp</item>
-        <item name="android:includeFontPadding">false</item>
-    </style>
+    <!-- Text & Neutrals -->
+    <color name="ws_on_surface">#0F172A</color>
+    <color name="ws_on_surface_variant">#64748B</color>
+    <color name="ws_on_surface_faint">#94A3B8</color>
+    <color name="ws_on_blue">#FFFFFF</color>
+    <color name="ws_on_blue_muted">#CCFFFFFF</color>
+    <color name="ws_error">#DC2626</color>
+    <color name="ws_success">#16A34A</color>
+    <color name="ws_scrim">#990F172A</color>
 
-    <style name="TextAppearance.WidgetsStudio.BodySmall" parent="">
-        <item name="android:textColor">@color/ws_on_surface_variant</item>
-        <item name="android:textSize">12.5sp</item>
-        <item name="android:includeFontPadding">false</item>
-    </style>
-
+    <color name="ws_radio_tint">
+        <selector>
+            <item android:color="@color/ws_primary" android:state_checked="true" />
+            <item android:color="@color/ws_on_surface_variant" />
+        </selector>
+    </color>
 </resources>
