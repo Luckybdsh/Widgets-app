@@ -42,6 +42,7 @@ import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.OvershootInterpolator
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -121,10 +122,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var libraryContainer: LinearLayout
     private lateinit var exploreContainer: LinearLayout
 
+    // --- Floating Glass Pill Navigation Views (Option 1) ---
+    private lateinit var glassNavPill: FrameLayout
+    private lateinit var navSlidingCapsule: View
+    private lateinit var navActiveDot: View
     private lateinit var navStudioTab: LinearLayout
     private lateinit var navLibraryTab: LinearLayout
     private lateinit var navExploreTab: LinearLayout
     private lateinit var navSettingsTab: LinearLayout
+    private var currentTabIndex: Int = 0
+    private var hasInitializedNavCapsule: Boolean = false
 
     private var btnRegeneratePreview: View? = null
     private var btnAiEditPreview: View? = null
@@ -290,7 +297,7 @@ class MainActivity : AppCompatActivity() {
         updateActivePreview()
         refreshLibraryUI()
         populateExploreTemplates()
-        selectTab(0)
+        selectTab(0, animatePill = false)
 
         btnEditPencil.setOnClickListener {
             try {
@@ -347,16 +354,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun applySoftShadow(view: View, elevationDp: Int) {
+    private fun applySoftShadow(view: View, elevationDp: Int, blueTint: Boolean = false) {
         view.elevation = dp(elevationDp).toFloat()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val shadowCol = Color.argb(26, 15, 23, 42)
+            val shadowCol = if (blueTint) Color.argb(42, 29, 78, 216) else Color.argb(26, 15, 23, 42)
             view.outlineAmbientShadowColor = shadowCol
             view.outlineSpotShadowColor = shadowCol
         }
     }
 
     private fun styleModernStudioUI() {
+        // Ensure Studio scroll content clears the floating glass pill at the bottom
+        (homeTabView as? ViewGroup)?.getChildAt(0)?.let { inner ->
+            inner.setPadding(inner.paddingLeft, inner.paddingTop, inner.paddingRight, dp(112))
+        }
+
         // Floating white pill header (26dp radius, soft shadow)
         floatingTopBar.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -814,11 +826,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // --- Root Layout & Bottom Navigation ---
+    // --- Root Layout & Option 1: Minimal Frosted Glass Floating Pill Navigation ---
     private fun setupTabbedRootLayout() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val root = FrameLayout(this).apply {
             setBackgroundColor(colCanvas)
+            clipChildren = false
+            clipToPadding = false
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -826,10 +839,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         val contentFrame = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
 
@@ -845,20 +857,70 @@ class MainActivity : AppCompatActivity() {
         settingsTabView = buildSettingsTabView()
         contentFrame.addView(settingsTabView)
 
-        val divider = View(this).apply {
-            setBackgroundColor(colDivider)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        // Outer floating dock wrapper (leaves room for soft shadow + luminous bottom micro-dot)
+        val navDockWrapper = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                setMargins(dp(18), 0, dp(18), dp(14))
+            }
         }
 
-        val bottomBar = LinearLayout(this).apply {
+        // Frosted Glass Pill Container
+        glassNavPill = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                dp(66),
+                Gravity.TOP
+            ).apply {
+                bottomMargin = dp(4)
+            }
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.parseColor("#EBFFFFFF"), // Frosted bright glass top highlight
+                    Color.parseColor("#D9F1F5F9")  // Soft translucent ice-glass bottom
+                )
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setStroke(dp(1), Color.parseColor("#E6FFFFFF"))
+            }
+            applySoftShadow(this, 12, blueTint = true)
+        }
+
+        // Sliding Frosted Blue-Glass Active Capsule
+        navSlidingCapsule = View(this).apply {
+            layoutParams = FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START or Gravity.CENTER_VERTICAL)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.parseColor("#331D4ED8"), // Soft frosted royal-blue glass tint
+                    Color.parseColor("#1A1D4ED8")
+                )
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setStroke(dp(1), Color.parseColor("#80FFFFFF"))
+            }
+            applySoftShadow(this, 2, blueTint = true)
+        }
+
+        // Foreground row of 4 tab items
+        val tabsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(colWhite)
-            setPadding(dp(12), dp(8), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
             )
-            applySoftShadow(this, 6)
         }
 
         navStudioTab = makeBottomNavItem(R.drawable.ic_ws_home, "Studio") { selectTab(0) }
@@ -866,26 +928,90 @@ class MainActivity : AppCompatActivity() {
         navExploreTab = makeBottomNavItem(R.drawable.ic_ws_explore, "Explore") { selectTab(2) }
         navSettingsTab = makeBottomNavItem(R.drawable.ic_ws_tune, "Settings") { selectTab(3) }
 
-        bottomBar.addView(navStudioTab)
-        bottomBar.addView(navLibraryTab)
-        bottomBar.addView(navExploreTab)
-        bottomBar.addView(navSettingsTab)
+        tabsRow.addView(navStudioTab)
+        tabsRow.addView(navLibraryTab)
+        tabsRow.addView(navExploreTab)
+        tabsRow.addView(navSettingsTab)
+
+        glassNavPill.addView(navSlidingCapsule)
+        glassNavPill.addView(tabsRow)
+
+        // Luminous micro-dot anchored on the bottom edge of the active capsule
+        navActiveDot = View(this).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(7), dp(7), Gravity.BOTTOM or Gravity.START).apply {
+                bottomMargin = dp(1)
+            }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(colRoyalBlue)
+                setStroke(dp(1), colWhite)
+            }
+            elevation = dp(14).toFloat()
+        }
+
+        navDockWrapper.addView(glassNavPill)
+        navDockWrapper.addView(navActiveDot)
+
+        // Keep capsule & dot aligned on initial measure and any width change
+        glassNavPill.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if ((right - left) != (oldRight - oldLeft) || !hasInitializedNavCapsule) {
+                hasInitializedNavCapsule = true
+                updateNavCapsulePosition(currentTabIndex, animate = false)
+            }
+        }
 
         root.addView(contentFrame)
-        root.addView(divider)
-        root.addView(bottomBar)
+        root.addView(navDockWrapper)
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
             )
             view.setPadding(bars.left, bars.top, bars.right, 0)
-            bottomBar.setPadding(dp(12), dp(8), dp(12), dp(10) + bars.bottom)
+            (navDockWrapper.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                lp.setMargins(dp(18), 0, dp(18), dp(14) + bars.bottom)
+                navDockWrapper.layoutParams = lp
+            }
             insets
         }
 
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
+    }
+
+    private fun updateNavCapsulePosition(tabIndex: Int, animate: Boolean) {
+        val innerWidth = glassNavPill.width - glassNavPill.paddingLeft - glassNavPill.paddingRight
+        if (innerWidth <= 0) return
+
+        val tabWidth = innerWidth / 4f
+        val capsuleLp = navSlidingCapsule.layoutParams
+        if (capsuleLp.width != tabWidth.toInt()) {
+            capsuleLp.width = tabWidth.toInt()
+            navSlidingCapsule.layoutParams = capsuleLp
+        }
+
+        val targetCapsuleX = tabWidth * tabIndex
+        val targetDotX = glassNavPill.paddingLeft + targetCapsuleX + (tabWidth / 2f) - (dp(7) / 2f)
+
+        navSlidingCapsule.animate().cancel()
+        navActiveDot.animate().cancel()
+
+        if (animate) {
+            val interp = OvershootInterpolator(0.85f)
+            navSlidingCapsule.animate()
+                .translationX(targetCapsuleX)
+                .setDuration(280L)
+                .setInterpolator(interp)
+                .start()
+            navActiveDot.animate()
+                .translationX(targetDotX)
+                .setDuration(280L)
+                .setInterpolator(interp)
+                .start()
+        } else {
+            navSlidingCapsule.translationX = targetCapsuleX
+            navActiveDot.translationX = targetDotX
+        }
     }
 
     private fun makeFloatingHeaderBar(
@@ -994,7 +1120,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(16), dp(12), dp(16), dp(28))
+            setPadding(dp(16), dp(12), dp(16), dp(112))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1100,7 +1226,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(16), dp(12), dp(16), dp(28))
+            setPadding(dp(16), dp(12), dp(16), dp(112))
         }
 
         val btnRefreshExplore = makeHeaderIconAction(R.drawable.ic_ws_refresh, "Refresh templates") {
@@ -1492,7 +1618,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(16), dp(12), dp(16), dp(28))
+            setPadding(dp(16), dp(12), dp(16), dp(112))
         }
 
         inner.addView(makeFloatingHeaderBar("Settings", "Preferences & backup"))
@@ -1666,48 +1792,33 @@ class MainActivity : AppCompatActivity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
             setOnClickListener { onClick() }
 
-            // Small golden-yellow active indicator dot (10% accent)
-            val activeDot = View(this@MainActivity).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(5), dp(5)).apply {
-                    setMargins(0, 0, 0, dp(4))
-                }
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(colYellow)
-                }
-                visibility = View.INVISIBLE
-            }
-
-            val iconBubble = FrameLayout(this@MainActivity).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(52), dp(30))
-                background = GradientDrawable().apply { setColor(Color.TRANSPARENT) }
-            }
             val iconView = ImageView(this@MainActivity).apply {
                 setImageResource(iconRes)
                 setColorFilter(colMuted)
-                layoutParams = FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER)
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
             }
-            iconBubble.addView(iconView)
 
             val labelTv = TextView(this@MainActivity).apply {
                 text = label
-                textSize = 11.5f
+                textSize = 11f
                 setTextColor(colMuted)
                 gravity = Gravity.CENTER
                 includeFontPadding = false
                 setPadding(0, dp(3), 0, 0)
             }
 
-            addView(activeDot)
-            addView(iconBubble)
+            addView(iconView)
             addView(labelTv)
         }
     }
 
-    private fun selectTab(tabIndex: Int) {
+    private fun selectTab(tabIndex: Int, animatePill: Boolean = true) {
+        currentTabIndex = tabIndex
         val tabViews = listOf(homeTabView, libraryTabView, exploreTabView, settingsTabView)
         tabViews.forEachIndexed { idx, tabView ->
             val active = idx == tabIndex
@@ -1719,30 +1830,40 @@ class MainActivity : AppCompatActivity() {
         tabViews[tabIndex].animate()
             .alpha(1f)
             .translationY(0f)
-            .setDuration(160L)
+            .setDuration(180L)
             .start()
 
         if (tabIndex == 1) refreshLibraryUI()
         if (tabIndex == 2 && loadedExploreTemplates.isEmpty()) populateExploreTemplates(forceRefresh = true)
 
+        updateNavCapsulePosition(tabIndex, animate = animatePill)
+
         val tabs = listOf(navStudioTab, navLibraryTab, navExploreTab, navSettingsTab)
         tabs.forEachIndexed { idx, tab ->
             val active = idx == tabIndex
-            tab.getChildAt(0).visibility = if (active) View.VISIBLE else View.INVISIBLE
+            val iconView = tab.getChildAt(0) as? ImageView
+            val labelTv = tab.getChildAt(1) as? TextView
 
-            val iconBubble = tab.getChildAt(1)
-            iconBubble.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(999).toFloat()
-                setColor(if (active) colBlueTint else Color.TRANSPARENT)
-            }
-            (iconBubble as? FrameLayout)?.getChildAt(0)?.let { iconChild ->
-                (iconChild as? ImageView)?.setColorFilter(if (active) colRoyalBlue else colMuted)
-            }
-
-            (tab.getChildAt(2) as? TextView)?.apply {
+            iconView?.setColorFilter(if (active) colRoyalBlue else colMuted)
+            labelTv?.apply {
                 setTextColor(if (active) colRoyalBlue else colMuted)
                 setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                applyTypography(this)
+            }
+
+            tab.animate().cancel()
+            if (active && animatePill) {
+                tab.scaleX = 0.92f
+                tab.scaleY = 0.92f
+                tab.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(240L)
+                    .setInterpolator(OvershootInterpolator(1.2f))
+                    .start()
+            } else {
+                tab.scaleX = 1f
+                tab.scaleY = 1f
             }
         }
     }
