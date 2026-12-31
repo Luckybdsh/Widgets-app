@@ -42,8 +42,8 @@ data class WidgetConfig(
     val id: String = UUID.randomUUID().toString(),
     val html: String = DEFAULT_HTML,
     val aspectRatio: String = "wide",
-    val quickAction: String = "",
-    val hotspots: List<Hotspot> = emptyList(),
+    val quickAction: String = "clock",
+    val hotspots: List<Hotspot> = DEFAULT_HOTSPOTS,
     val stylePreset: String = "minimal",
     // --- Opacity stack (all 0..255) -------------------------------------
     // bgAlpha     : opacity of the widget card background (gradient/solid fill)
@@ -61,57 +61,137 @@ data class WidgetConfig(
     val bgPhotoPath: String = ""
 ) {
     companion object {
+        val DEFAULT_HOTSPOTS = listOf(
+            Hotspot(action = "calendar", x = 0, y = 0, w = 35, h = 100),
+            Hotspot(action = "clock", x = 35, y = 45, w = 42, h = 55),
+            Hotspot(action = "battery", x = 75, y = 60, w = 25, h = 40)
+        )
+
         const val DEFAULT_HTML = """
             <style>
               * { box-sizing: border-box; margin: 0; padding: 0; }
               .wrap {
                 width: 100%; height: 100%;
-                background: radial-gradient(circle at 85% 15%, rgba(56,189,248,0.22), transparent 52%),
-                            linear-gradient(145deg, #16181F 0%, #0D0E12 100%);
-                display: flex; flex-direction: column; justify-content: space-between;
-                padding: 40px 48px;
-                font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; color: #F8FAFC;
+                display: flex; flex-direction: row;
+                font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+                overflow: hidden;
               }
-              .top {
-                display: flex; justify-content: space-between; align-items: center;
-                font-size: 24px; font-weight: 600; color: rgba(248,250,252,0.62);
-                letter-spacing: 0.6px; text-transform: uppercase;
+              .left {
+                width: 34%; height: 100%;
+                background: #FFFFFF;
+                display: flex; flex-direction: column;
+                align-items: center; justify-content: center;
+                padding: 28px 20px;
+                text-align: center;
               }
-              .pill {
-                background: rgba(255,255,255,0.08);
-                border: 1px solid rgba(255,255,255,0.12);
-                padding: 8px 18px; border-radius: 999px;
-                color: #38BDF8; font-size: 22px; font-weight: 700;
+              .day {
+                font-size: 22px; font-weight: 800;
+                color: #0F172A; letter-spacing: 1.6px;
+                text-transform: uppercase;
               }
-              .time-row {
-                display: flex; align-items: baseline; gap: 14px;
+              .day-num {
+                font-size: 138px; font-weight: 800;
+                color: #0F172A; line-height: 0.96;
+                letter-spacing: -5px;
+                margin: 12px 0 10px 0;
+                font-variant-numeric: tabular-nums;
+              }
+              .month {
+                font-size: 21px; font-weight: 700;
+                color: #64748B; letter-spacing: 1.4px;
+                text-transform: uppercase;
+              }
+              .right {
+                width: 66%; height: 100%;
+                background-color: #1D4ED8;
+                background-image:
+                  linear-gradient(to right, rgba(255,255,255,0.06) 1px, transparent 1px),
+                  linear-gradient(to bottom, rgba(255,255,255,0.06) 1px, transparent 1px),
+                  linear-gradient(155deg, #1E52E0 0%, #173EB5 100%);
+                background-size: 36px 36px, 36px 36px, 100% 100%;
+                display: flex; flex-direction: column;
+                justify-content: space-between;
+                padding: 34px 36px;
+                color: #FFFFFF;
+              }
+              .status-top {
+                display: flex; flex-direction: column;
+                align-items: flex-end; text-align: right;
+              }
+              .greeting {
+                font-size: 28px; font-weight: 800;
+                color: #FFFFFF; letter-spacing: -0.5px;
+              }
+              .eta {
+                margin-top: 4px;
+                font-size: 18px; font-weight: 600;
+                color: rgba(255,255,255,0.78);
+              }
+              .bottom-row {
+                display: flex; flex-direction: row;
+                justify-content: space-between;
+                align-items: flex-end;
+                gap: 12px;
+              }
+              .clock-block {
+                display: flex; flex-direction: column;
+              }
+              .time-line {
+                display: flex; align-items: baseline; gap: 10px;
               }
               .time {
-                font-size: 148px; font-weight: 800; letter-spacing: -5px; line-height: 0.95;
+                font-size: 86px; font-weight: 800;
+                line-height: 0.92; letter-spacing: -3px;
+                color: #FFFFFF;
                 font-variant-numeric: tabular-nums;
               }
               .ampm {
-                font-size: 32px; font-weight: 700; color: rgba(248,250,252,0.45);
+                font-size: 26px; font-weight: 800;
+                color: rgba(255,255,255,0.88);
               }
-              .bar-track {
-                width: 100%; height: 8px; border-radius: 999px;
-                background: rgba(255,255,255,0.10); overflow: hidden;
+              .alarm {
+                margin-top: 10px;
+                font-size: 18px; font-weight: 600;
+                color: rgba(255,255,255,0.78);
               }
-              .bar-fill {
-                width: {{BATTERY}}%; height: 100%; border-radius: 999px;
-                background: linear-gradient(90deg, #38BDF8, #818CF8);
+              .batt-pill {
+                display: inline-flex; align-items: center; gap: 8px;
+                background: #FACC15; color: #0F172A;
+                padding: 12px 20px; border-radius: 999px;
+                font-size: 23px; font-weight: 800;
+                font-variant-numeric: tabular-nums;
+                flex-shrink: 0;
               }
             </style>
             <div class="wrap">
-              <div class="top">
-                <span>{{DATE}}</span>
-                <span class="pill">{{BATTERY}}% • {{BATTERY_STATUS}}</span>
+              <div class="left">
+                <div class="day">{{DAY}}</div>
+                <div class="day-num">{{DAY_NUM}}</div>
+                <div class="month">{{MONTH}}</div>
               </div>
-              <div class="time-row">
-                <div class="time">{{TIME}}</div>
-                <div class="ampm">{{AMPM}}</div>
+              <div class="right">
+                <div class="status-top">
+                  <div class="greeting">{{GREETING}}</div>
+                  <div class="eta">{{BATTERY_STATUS}} • {{CHARGE_ETA}}</div>
+                </div>
+                <div class="bottom-row">
+                  <div class="clock-block">
+                    <div class="time-line">
+                      <span class="time">{{TIME}}</span>
+                      <span class="ampm">{{AMPM}}</span>
+                    </div>
+                    <div class="alarm">Next alarm: {{NEXT_ALARM}}</div>
+                  </div>
+                  <div class="batt-pill">
+                    <span>{{BATTERY}}%</span>
+                    <svg width="24" height="14" viewBox="0 0 24 14" fill="none">
+                      <rect x="1" y="1.5" width="18" height="11" rx="2.5" stroke="#0F172A" stroke-width="2"/>
+                      <rect x="4" y="4.5" width="12" height="5" rx="1" fill="#0F172A"/>
+                      <rect x="20.5" y="4.5" width="2.5" height="5" rx="1" fill="#0F172A"/>
+                    </svg>
+                  </div>
+                </div>
               </div>
-              <div class="bar-track"><div class="bar-fill"></div></div>
             </div>
         """
     }
@@ -215,7 +295,17 @@ object WidgetPrefs {
     fun load(context: Context): WidgetConfig {
         val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .getString(KEY_ACTIVE, null) ?: return WidgetConfig()
-        return try { fromJson(JSONObject(raw)) } catch (_: Exception) { WidgetConfig() }
+        return try {
+            val loaded = fromJson(JSONObject(raw))
+            // Auto-replace the old dark default widget with the new Option 4 starter widget
+            if (loaded.html.contains("rgba(56,189,248,0.22)") && loaded.html.contains("#16181F")) {
+                WidgetConfig().also { save(context, it) }
+            } else {
+                loaded
+            }
+        } catch (_: Exception) {
+            WidgetConfig()
+        }
     }
 
     fun hasConfigForWidgetId(context: Context, appWidgetId: Int): Boolean =
