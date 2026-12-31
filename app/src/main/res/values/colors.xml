@@ -1,30 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Widgets Studio design tokens -->
-    <color name="ws_background">#0B0B0F</color>
-    <color name="ws_surface">#14141B</color>
-    <color name="ws_surface_elevated">#1C1C25</color>
-    <color name="ws_surface_high">#23232E</color>
-    <color name="ws_surface_stroke">#262633</color>
-    <color name="ws_surface_stroke_strong">#34344A</color>
+    <!-- 60% White & Soft Neutral Canvas -->
+    <color name="ws_background">#F5F7FB</color>
+    <color name="ws_surface">#FFFFFF</color>
+    <color name="ws_surface_elevated">#F1F5F9</color>
+    <color name="ws_surface_high">#E2E8F0</color>
+    <color name="ws_surface_stroke">#E2E8F0</color>
+    <color name="ws_surface_stroke_strong">#CBD5E1</color>
 
-    <color name="ws_primary">#8B7CFF</color>
-    <color name="ws_primary_dark">#6D5DF6</color>
-    <color name="ws_primary_light">#C4B5FD</color>
-    <color name="ws_primary_container">#2B2748</color>
-    <color name="ws_on_primary_container">#D8D0FF</color>
+    <!-- 30% Royal Cobalt Blue -->
+    <color name="ws_primary">#1D4ED8</color>
+    <color name="ws_primary_dark">#173EB5</color>
+    <color name="ws_primary_light">#1E52E0</color>
+    <color name="ws_primary_container">#EFF6FF</color>
+    <color name="ws_on_primary_container">#1D4ED8</color>
 
-    <color name="ws_secondary">#63D5C5</color>
-    <color name="ws_secondary_dark">#0F766E</color>
-    <color name="ws_secondary_container">#173B38</color>
-    <color name="ws_on_secondary_container">#99E9DD</color>
+    <!-- 10% Warm Golden Yellow (High-Impact Accents ONLY) -->
+    <color name="ws_accent_yellow">#FACC15</color>
+    <color name="ws_accent_yellow_pressed">#EAB308</color>
 
-    <color name="ws_on_surface">#F5F5F7</color>
-    <color name="ws_on_surface_variant">#A1A1AA</color>
-    <color name="ws_on_surface_faint">#71717A</color>
-    <color name="ws_error">#FB7185</color>
-    <color name="ws_success">#34D399</color>
-    <color name="ws_scrim">#990B0B14</color>
+    <!-- Secondary / Semantic -->
+    <color name="ws_secondary">#1D4ED8</color>
+    <color name="ws_secondary_dark">#173EB5</color>
+    <color name="ws_secondary_container">#EFF6FF</color>
+    <color name="ws_on_secondary_container">#1D4ED8</color>
+
+    <!-- Text & Neutrals -->
+    <color name="ws_on_surface">#0F172A</color>
+    <color name="ws_on_surface_variant">#64748B</color>
+    <color name="ws_on_surface_faint">#94A3B8</color>
+    <color name="ws_on_blue">#FFFFFF</color>
+    <color name="ws_on_blue_muted">#CCFFFFFF</color>
+    <color name="ws_error">#DC2626</color>
+    <color name="ws_success">#16A34A</color>
+    <color name="ws_scrim">#990F172A</color>
 
     <color name="ws_radio_tint">
         <selector>
