@@ -2,7 +2,7 @@ name: Build Widgets APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "Res" ]
   workflow_dispatch:
     inputs:
       release_tag:
