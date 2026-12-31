@@ -1,38 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/ws_background"
+    android:clipToPadding="false"
     android:fillViewport="true"
+    android:overScrollMode="never"
     android:scrollbars="none">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:orientation="vertical"
-        android:paddingStart="20dp"
-        android:paddingTop="18dp"
-        android:paddingEnd="20dp"
+        android:paddingStart="16dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="16dp"
         android:paddingBottom="28dp">
 
-        <!-- Header -->
+        <!-- Floating White Pill Top App Bar -->
         <LinearLayout
+            android:id="@+id/floatingTopBar"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="64dp"
+            android:background="@drawable/ws_card_surface"
+            android:elevation="4dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp">
 
             <FrameLayout
-                android:layout_width="46dp"
-                android:layout_height="46dp"
-                android:background="@drawable/ws_logo_mark">
+                android:id="@+id/studioLogoBadge"
+                android:layout_width="40dp"
+                android:layout_height="40dp">
 
                 <ImageView
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:layout_gravity="center"
                     android:contentDescription="@null"
-                    android:src="@drawable/ic_ws_widgets" />
+                    android:src="@drawable/ic_ws_widgets"
+                    app:tint="#FFFFFF" />
             </FrameLayout>
 
             <LinearLayout
@@ -48,81 +59,49 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="Widgets Studio" />
+                    android:text="Widgets Studio"
+                    android:textSize="18sp" />
 
                 <TextView
-                    style="@style/TextAppearance.WidgetsStudio.Subtitle"
+                    android:id="@+id/tvStatusBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:ellipsize="end"
+                    android:layout_marginTop="2dp"
+                    android:contentDescription="Open your saved widget library"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:text="AI home-screen widgets" />
+                    android:text="0 saved widgets"
+                    android:textColor="@color/ws_on_surface_variant"
+                    android:textSize="12sp" />
             </LinearLayout>
 
-            <TextView
+            <!-- Dark Navy Rounded-Square Action Button (40dp, 12dp radius) -->
+            <FrameLayout
                 android:id="@+id/btnEditPencil"
-                android:layout_width="wrap_content"
+                android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:layout_marginStart="10dp"
-                android:background="@drawable/ws_chip_surface"
+                android:clickable="true"
                 android:contentDescription="Open widget style editor"
-                android:drawablePadding="7dp"
-                android:drawableStart="@drawable/ic_ws_palette"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:minWidth="78dp"
-                android:paddingStart="13dp"
-                android:paddingEnd="13dp"
-                android:text="Style"
-                android:textAllCaps="false"
-                android:textColor="@color/ws_on_surface"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_ws_palette"
+                    app:tint="#FFFFFF" />
+            </FrameLayout>
         </LinearLayout>
 
-        <!-- Size label + saved badge -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                style="@style/TextAppearance.WidgetsStudio.SectionLabel"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="WIDGET SIZE" />
-
-            <TextView
-                android:id="@+id/tvStatusBadge"
-                android:layout_width="wrap_content"
-                android:layout_height="32dp"
-                android:background="@drawable/ws_badge_saved"
-                android:contentDescription="Open your saved widget library"
-                android:drawablePadding="6dp"
-                android:drawableStart="@drawable/ic_ws_library"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:paddingStart="11dp"
-                android:paddingEnd="11dp"
-                android:text="0 saved"
-                android:textAllCaps="false"
-                android:textColor="@color/ws_on_primary_container"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- Size segmented selector -->
+        <!-- Compact Pill Segmented Control -->
         <LinearLayout
             android:id="@+id/sizeSelectorBar"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="9dp"
+            android:layout_height="44dp"
+            android:layout_marginTop="16dp"
             android:background="@drawable/ws_segmented_bar"
+            android:elevation="2dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="4dp">
@@ -136,23 +115,23 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="Small (2×2)"
+                android:text="Small 2×2"
                 android:textColor="@color/ws_on_surface_variant"
-                android:textSize="12.5sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnSizeMedium"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1.2"
+                android:layout_weight="1"
                 android:ellipsize="end"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="Medium (4×2) • Active"
-                android:textColor="@color/ws_on_surface"
-                android:textSize="12.5sp"
+                android:text="Medium 4×2"
+                android:textColor="@android:color/white"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -164,48 +143,75 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="Large (4×4)"
+                android:text="Large 4×4"
                 android:textColor="@color/ws_on_surface_variant"
-                android:textSize="12.5sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Live preview stage -->
+        <!-- 30% Royal Blue Hero Card (Gradient + Subtle Grid set in MainActivity) -->
         <LinearLayout
             android:id="@+id/previewCardContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:background="@drawable/ws_card_surface"
+            android:layout_marginTop="16dp"
+            android:elevation="6dp"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:paddingStart="18dp"
+            android:paddingTop="18dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="18dp">
 
+            <!-- Hero Header Row (Unobstructed) -->
             <LinearLayout
+                android:id="@+id/previewHeaderRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <TextView
-                    style="@style/TextAppearance.WidgetsStudio.SectionLabel"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="LIVE PREVIEW" />
-
-                <TextView
-                    style="@style/TextAppearance.WidgetsStudio.BodySmall"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Home screen" />
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.08"
+                    android:text="LIVE PREVIEW"
+                    android:textColor="@color/ws_on_blue_muted"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Space
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <!-- Handwritten Yellow Micro-Hint (Max once per screen) -->
+                <LinearLayout
+                    android:id="@+id/heroHandwrittenHintRow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvHeroHint"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:includeFontPadding="false"
+                        android:tag="handwritten"
+                        android:text="preview on your home screen"
+                        android:textColor="@color/ws_accent_yellow"
+                        android:textSize="16sp" />
+                </LinearLayout>
             </LinearLayout>
 
+            <!-- Completely Unobstructed Live Preview Stage -->
             <FrameLayout
+                android:id="@+id/previewStageFrame"
                 android:layout_width="match_parent"
-                android:layout_height="238dp"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/ws_preview_stage"
-                android:padding="8dp">
+                android:layout_height="232dp"
+                android:layout_marginTop="14dp"
+                android:padding="6dp">
 
                 <ImageView
                     android:id="@+id/activeWidgetPreview"
@@ -215,7 +221,7 @@
                     android:scaleType="fitCenter" />
             </FrameLayout>
 
-            <!-- Generated variant thumbnails are added by MainActivity. -->
+            <!-- Generated Variant Thumbnails -->
             <LinearLayout
                 android:id="@+id/variantStripContainer"
                 android:layout_width="match_parent"
@@ -224,34 +230,93 @@
                 android:gravity="center"
                 android:orientation="horizontal"
                 android:visibility="gone" />
+
+            <!-- Horizontal Action Toolbar directly BELOW preview (populated by MainActivity) -->
+            <LinearLayout
+                android:id="@+id/previewActionToolbar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/btnSave"
+        <!-- Side-by-Side Pill CTAs: Yellow Primary (10%) + Secondary Outlined -->
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:layout_marginTop="14dp"
-            android:background="@drawable/ws_btn_save"
-            android:contentDescription="Place or sync this widget on the home screen"
-            android:drawablePadding="10dp"
-            android:drawableStart="@drawable/ic_ws_home"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:text="Place on home screen"
-            android:textAllCaps="false"
-            android:textColor="@android:color/white"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:orientation="horizontal">
 
-        <!-- AI creator -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSave"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1.15"
+                android:contentDescription="Place or sync this widget on the home screen"
+                android:ellipsize="end"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:maxLines="1"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="Place on home"
+                android:textAllCaps="false"
+                android:textColor="@color/ws_on_surface"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                app:backgroundTint="@color/ws_accent_yellow"
+                app:cornerRadius="999dp"
+                app:elevation="3dp"
+                app:icon="@drawable/ic_ws_home"
+                app:iconGravity="textStart"
+                app:iconPadding="8dp"
+                app:iconSize="18dp"
+                app:iconTint="@color/ws_on_surface"
+                app:rippleColor="@color/ws_accent_yellow_pressed" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnClonePhoto"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:maxLines="1"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="Clone photo"
+                android:textAllCaps="false"
+                android:textColor="@color/ws_on_surface"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                app:backgroundTint="@color/ws_surface"
+                app:cornerRadius="999dp"
+                app:icon="@drawable/ic_ws_camera"
+                app:iconGravity="textStart"
+                app:iconPadding="8dp"
+                app:iconSize="18dp"
+                app:iconTint="@color/ws_on_surface"
+                app:strokeColor="@color/ws_surface_stroke_strong"
+                app:strokeWidth="1dp" />
+        </LinearLayout>
+
+        <!-- Clean White Elevated Card: Create with AI -->
         <LinearLayout
             android:id="@+id/aiCreatorCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="24dp"
             android:background="@drawable/ws_card_surface"
+            android:elevation="3dp"
             android:orientation="vertical"
-            android:padding="18dp">
+            android:padding="20dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -260,16 +325,17 @@
                 android:orientation="horizontal">
 
                 <FrameLayout
+                    android:id="@+id/aiIconBadge"
                     android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:background="@drawable/ws_icon_bubble_primary">
+                    android:layout_height="42dp">
 
                     <ImageView
-                        android:layout_width="23dp"
-                        android:layout_height="23dp"
+                        android:layout_width="21dp"
+                        android:layout_height="21dp"
                         android:layout_gravity="center"
                         android:contentDescription="@null"
-                        android:src="@drawable/ic_ws_sparkles" />
+                        android:src="@drawable/ic_ws_sparkles"
+                        app:tint="@color/ws_primary" />
                 </FrameLayout>
 
                 <LinearLayout
@@ -289,8 +355,8 @@
                         style="@style/TextAppearance.WidgetsStudio.Subtitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
-                        android:text="Describe it, refine it, or speak it" />
+                        android:layout_marginTop="2dp"
+                        android:text="Describe your widget, refine it, or speak it" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -311,55 +377,63 @@
                     android:gravity="top|start"
                     android:hint="Describe your widget…"
                     android:inputType="textMultiLine|textCapSentences"
-                    android:lineSpacingMultiplier="1.15"
+                    android:lineSpacingMultiplier="1.2"
                     android:maxLines="4"
                     android:minLines="2"
                     android:padding="4dp"
                     android:textColor="@color/ws_on_surface"
                     android:textColorHint="@color/ws_on_surface_faint"
-                    android:textSize="15sp" />
+                    android:textSize="14.5sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
                     android:gravity="end|center_vertical"
                     android:orientation="horizontal">
 
                     <FrameLayout
                         android:id="@+id/btnVoicePrompt"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:background="@drawable/ws_icon_button_circle"
-                        android:contentDescription="Voice input">
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:clickable="true"
+                        android:contentDescription="Voice input"
+                        android:focusable="true">
 
                         <ImageView
-                            android:layout_width="23dp"
-                            android:layout_height="23dp"
+                            android:layout_width="19dp"
+                            android:layout_height="19dp"
                             android:layout_gravity="center"
                             android:contentDescription="@null"
                             android:src="@drawable/ic_ws_mic"
-                            android:tint="#A79BFF" />
+                            app:tint="@color/ws_primary" />
                     </FrameLayout>
 
-                    <TextView
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnEnhancePrompt"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="42dp"
-                        android:layout_marginStart="10dp"
-                        android:background="@drawable/ws_chip_surface"
-                        android:drawablePadding="7dp"
-                        android:drawableStart="@drawable/ic_ws_sparkles"
-                        android:gravity="center"
-                        android:includeFontPadding="false"
-                        android:minWidth="136dp"
-                        android:paddingStart="13dp"
-                        android:paddingEnd="13dp"
-                        android:text="Enhance prompt"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="8dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minHeight="0dp"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
+                        android:text="Enhance"
                         android:textAllCaps="false"
                         android:textColor="@color/ws_on_surface"
                         android:textSize="13sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/ws_surface"
+                        app:cornerRadius="999dp"
+                        app:icon="@drawable/ic_ws_sparkles"
+                        app:iconGravity="textStart"
+                        app:iconPadding="6dp"
+                        app:iconSize="15dp"
+                        app:iconTint="@color/ws_primary"
+                        app:strokeColor="@color/ws_surface_stroke_strong"
+                        app:strokeWidth="1dp" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -383,40 +457,29 @@
                     android:orientation="horizontal" />
             </HorizontalScrollView>
 
-            <TextView
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnGenerate"
                 android:layout_width="match_parent"
-                android:layout_height="54dp"
+                android:layout_height="52dp"
                 android:layout_marginTop="16dp"
-                android:background="@drawable/ws_btn_primary"
-                android:drawablePadding="10dp"
-                android:drawableStart="@drawable/ic_ws_sparkles"
-                android:gravity="center"
-                android:includeFontPadding="false"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
                 android:text="Generate 3 designs"
                 android:textAllCaps="false"
                 android:textColor="@android:color/white"
                 android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnClonePhoto"
-                android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/ws_outline_button"
-                android:drawablePadding="10dp"
-                android:drawableStart="@drawable/ic_ws_camera"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:text="Clone from photo"
-                android:textAllCaps="false"
-                android:textColor="@color/ws_on_surface"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                app:backgroundTint="@color/ws_primary"
+                app:cornerRadius="999dp"
+                app:elevation="2dp"
+                app:icon="@drawable/ic_ws_sparkles"
+                app:iconGravity="textStart"
+                app:iconPadding="8dp"
+                app:iconSize="18dp"
+                app:iconTint="@android:color/white" />
         </LinearLayout>
 
-        <!-- Kept hidden for compatibility with existing MainActivity lookups. -->
+        <!-- Compatibility placeholders -->
         <TextView
             android:id="@+id/tvGalleryLabel"
             android:layout_width="wrap_content"
