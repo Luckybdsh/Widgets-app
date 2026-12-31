@@ -35,10 +35,4 @@
     <color name="ws_success">#16A34A</color>
     <color name="ws_scrim">#990F172A</color>
 
-    <color name="ws_radio_tint">
-        <selector>
-            <item android:color="@color/ws_primary" android:state_checked="true" />
-            <item android:color="@color/ws_on_surface_variant" />
-        </selector>
-    </color>
 </resources>
