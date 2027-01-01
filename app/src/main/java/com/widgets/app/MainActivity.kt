@@ -240,19 +240,66 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val generateStatusReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val step = intent?.getStringExtra(WidgetGenerateService.EXTRA_STATUS_STEP) ?: return
+            val msg = intent.getStringExtra(WidgetGenerateService.EXTRA_STATUS_MSG) ?: ""
+            when (step) {
+                "progress" -> updatePreviewLoading("Designing 3 widgets", msg, 50)
+                "done" -> applyCompletedBackgroundGeneration()
+                "error" -> {
+                    hidePreviewLoading()
+                    btnGenerate.isEnabled = true
+                    btnRegeneratePreview?.isEnabled = true
+                    btnAiEditPreview?.isEnabled = true
+                    btnGenerate.text = "Generate 3 designs"
+                    Toast.makeText(this@MainActivity, "AI Error: $msg", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun applyCompletedBackgroundGeneration() {
+        val designs = WidgetGenerateService.consumePendingDesigns(this) ?: return
+        hidePreviewLoading()
+        if (designs.isNotEmpty()) {
+            pushUndoState()
+            currentVariants = designs
+            selectedVariantIndex = 0
+            activeConfig = designs[0]
+            updateSizeSelectorUI()
+            updateActivePreview()
+            renderVariantStrip()
+        }
+        btnGenerate.isEnabled = true
+        btnRegeneratePreview?.isEnabled = true
+        btnAiEditPreview?.isEnabled = true
+        btnGenerate.text = "Generate 3 designs"
+    }
+
     override fun onStart() {
         super.onStart()
-        val filter = android.content.IntentFilter(WidgetCloneService.ACTION_CLONE_STATUS)
+        val cloneFilter = android.content.IntentFilter(WidgetCloneService.ACTION_CLONE_STATUS)
+        val genFilter = android.content.IntentFilter(WidgetGenerateService.ACTION_GENERATE_STATUS)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(cloneStatusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(cloneStatusReceiver, cloneFilter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(generateStatusReceiver, genFilter, Context.RECEIVER_NOT_EXPORTED)
         } else {
-            registerReceiver(cloneStatusReceiver, filter)
+            registerReceiver(cloneStatusReceiver, cloneFilter)
+            registerReceiver(generateStatusReceiver, genFilter)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // If background generation finished while you were away, load the 3 widgets immediately
+        applyCompletedBackgroundGeneration()
     }
 
     override fun onStop() {
         super.onStop()
         try { unregisterReceiver(cloneStatusReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(generateStatusReceiver) } catch (_: Exception) {}
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -3141,6 +3188,14 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 103)
+            }
+        }
+
         lastGeneratedPrompt = userPrompt
         lastSourceType = "prompt"
 
@@ -3150,43 +3205,11 @@ class MainActivity : AppCompatActivity() {
         btnGenerate.text = "Designing 3 options…"
         showPreviewLoading(
             title = "Designing 3 widgets",
-            subtitle = "Crafting layouts & auto-mapping feature tap areas…",
+            subtitle = "You can leave the app — we'll notify you when ready!",
             estimatedSeconds = 60
         )
 
-        thread {
-            try {
-                val designs = WidgetDesigner.design(this, userPrompt, activeConfig.aspectRatio) { payload ->
-                    callGeminiWithRetry(apiKey, payload, expectArray = payload.toString().contains("JSON array"))
-                }
-
-                runOnUiThread {
-                    hidePreviewLoading()
-                    if (designs.isNotEmpty()) {
-                        pushUndoState()
-                        currentVariants = designs
-                        selectedVariantIndex = 0
-                        activeConfig = designs[0]
-                        updateSizeSelectorUI()
-                        updateActivePreview()
-                        renderVariantStrip()
-                    }
-                    btnGenerate.isEnabled = true
-                    btnRegeneratePreview?.isEnabled = true
-                    btnAiEditPreview?.isEnabled = true
-                    btnGenerate.text = "Generate 3 designs"
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    hidePreviewLoading()
-                    Toast.makeText(this, "AI Error: ${e.message}", Toast.LENGTH_LONG).show()
-                    btnGenerate.isEnabled = true
-                    btnRegeneratePreview?.isEnabled = true
-                    btnAiEditPreview?.isEnabled = true
-                    btnGenerate.text = "Generate 3 designs"
-                }
-            }
-        }
+        WidgetGenerateService.startGenerate(this, userPrompt, activeConfig.aspectRatio)
     }
 
     // --- Royal Blue Hero Surface with Subtle Architectural Square Grid ---
