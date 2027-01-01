@@ -8,7 +8,7 @@
 
     <application
         android:icon="@drawable/ic_app_logo"
-    android:roundIcon="@drawable/ic_app_logo"
+        android:roundIcon="@drawable/ic_app_logo"
         android:allowBackup="true"
         android:label="Widgets"
         android:supportsRtl="true"
@@ -23,11 +23,18 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".InteractiveWidgetActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.WidgetsStudio" />
+
         <service
-    android:name=".WidgetCloneService"
-    android:enabled="true"
-    android:exported="false"
-    android:foregroundServiceType="dataSync" />
+            android:name=".WidgetCloneService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <receiver
             android:name=".CustomWidgetProvider"
@@ -36,6 +43,9 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.widgets.app.ACTION_WIDGET_TICK" />
+                <action android:name="com.widgets.app.ACTION_QUICK_CONTROL" />
+                <action android:name="com.widgets.app.ACTION_TASK_TOGGLE" />
+                <action android:name="com.widgets.app.ACTION_TASK_RESET" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
