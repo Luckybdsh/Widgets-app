@@ -89,6 +89,8 @@ class MainActivity : AppCompatActivity() {
     private val colDanger = Color.parseColor("#DC2626")
 
     private lateinit var activeWidgetPreview: ImageView
+    private var interactivePreviewHost: FrameLayout? = null
+    private var activeSandboxedView: SandboxedWidgetView? = null
     private lateinit var btnEditPencil: FrameLayout
     private lateinit var tvStatusBadge: TextView
     private lateinit var etPrompt: EditText
@@ -459,6 +461,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun populateQuickPromptChips() {
         val chips = listOf(
+            "Daily checklist" to "Interactive morning routine checklist with 5 daily tasks",
+            "Pomodoro timer" to "Interactive 25-minute Pomodoro focus timer with start, pause, and reset buttons",
+            "Mini game" to "Interactive Tic-Tac-Toe mini-game with score counter and restart button",
             "Weather & clock" to "Sleek glass multi-tasker widget with large digital clock on the left, weather forecast on top right, and battery percentage on bottom right",
             "System info" to "Modern dashboard widget showing battery %, RAM usage, storage free, and live time",
             "Music player" to "Minimal music player & clock multi-tasker widget with album art wave, time, and battery ring",
@@ -633,6 +638,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        activeSandboxedView?.destroyWebView()
         super.onDestroy()
         loadingTimer?.cancel()
         loadingPulseAnimator?.cancel()
@@ -1287,6 +1293,8 @@ class MainActivity : AppCompatActivity() {
     private fun inferTemplateTitle(tpl: WidgetConfig, index: Int): String {
         val h = tpl.html.lowercase(Locale.US)
         return when {
+            tpl.isChecklist -> tpl.checklistTitle.ifBlank { "Task Checklist" }
+            tpl.isInteractive -> "Interactive Widget"
             h.contains("weather") && (h.contains("time") || h.contains("clock")) -> "Weather & Clock"
             h.contains("calendar") || h.contains("{{date}}") && h.contains("{{day}}") && !h.contains("{{battery}}") -> "Daily Calendar"
             h.contains("music") || h.contains("spotify") || h.contains("track") -> "Now Playing"
@@ -2216,6 +2224,17 @@ class MainActivity : AppCompatActivity() {
         previewActionToolbar.addView(btnSaveLib)
         applyTypography(previewActionToolbar)
 
+        // Live container for interactive checklists & sandboxed mini-utilities
+        val liveHost = FrameLayout(this).apply {
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        interactivePreviewHost = liveHost
+        previewStageFrame.addView(liveHost)
+
         // 3. Loading overlay (only visible while generating or cloning)
         val loadingOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2774,8 +2793,54 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateActivePreview() {
-        HtmlWidgetRenderer.renderToBitmap(this, activeConfig) { bmp ->
-            activeWidgetPreview.setImageBitmap(bmp)
+        val host = interactivePreviewHost
+        activeSandboxedView?.destroyWebView()
+        activeSandboxedView = null
+
+        when {
+            activeConfig.isChecklist && host != null -> {
+                activeWidgetPreview.visibility = View.GONE
+                host.visibility = View.VISIBLE
+                host.removeAllViews()
+                val checklistView = InteractiveChecklistView(this) { updated ->
+                    activeConfig = updated
+                    syncMatchingHomeScreenWidgets(updated)
+                }
+                checklistView.bind(activeConfig)
+                host.addView(
+                    checklistView,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+            activeConfig.isInteractive && host != null -> {
+                activeWidgetPreview.visibility = View.GONE
+                host.visibility = View.VISIBLE
+                host.removeAllViews()
+                val sbv = SandboxedWidgetView(this) { updated ->
+                    activeConfig = updated
+                    syncMatchingHomeScreenWidgets(updated)
+                }
+                sbv.loadConfig(activeConfig)
+                activeSandboxedView = sbv
+                host.addView(
+                    sbv,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+            else -> {
+                host?.removeAllViews()
+                host?.visibility = View.GONE
+                activeWidgetPreview.visibility = View.VISIBLE
+                HtmlWidgetRenderer.renderToBitmap(this, activeConfig) { bmp ->
+                    activeWidgetPreview.setImageBitmap(bmp)
+                }
+            }
         }
     }
 
