@@ -510,11 +510,15 @@ object HtmlWidgetRenderer {
         Triple(String.format(Locale.US, "%.0f GB", freeBytes / (1024.0 * 1024.0 * 1024.0)), String.format(Locale.US, "%.0f GB", totalBytes / (1024.0 * 1024.0 * 1024.0)), usedPct.coerceIn(0, 100))
     } catch (_: Exception) { Triple("45 GB", "128 GB", 65) }
 
-    private fun getNextAlarm(context: Context): String = try {
-        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val next = am.nextAlarmClock ?: return "No Alarm"
-        SimpleDateFormat("EEE hh:mm a", Locale.getDefault()).format(Date(next.triggerTime))
-    } catch (_: Exception) { "No Alarm" }
+        private fun getNextAlarm(context: Context): String {
+        return try {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val next = am.nextAlarmClock ?: return "No Alarm"
+            SimpleDateFormat("EEE hh:mm a", Locale.getDefault()).format(Date(next.triggerTime))
+        } catch (_: Exception) {
+            "No Alarm"
+        }
+    }
 
     fun injectLiveValues(context: Context, rawHtml: String): String {
         val now = Date()
