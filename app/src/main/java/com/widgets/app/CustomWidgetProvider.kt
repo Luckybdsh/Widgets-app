@@ -96,6 +96,29 @@ class CustomWidgetProvider : AppWidgetProvider() {
                     }
                 }
             }
+            ACTION_TASK_TOGGLE -> {
+                val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)
+                val taskIndex = intent.getIntExtra(EXTRA_TASK_INDEX, -1)
+                if (widgetId != -1 && taskIndex >= 0) {
+                    val current = WidgetPrefs.loadForWidgetId(context, widgetId)
+                    WidgetPrefs.toggleTask(context, current, taskIndex, widgetId)
+                    val pendingResult = goAsync()
+                    updateAppWidget(context, AppWidgetManager.getInstance(context), widgetId) {
+                        pendingResult.finish()
+                    }
+                }
+            }
+            ACTION_TASK_RESET -> {
+                val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)
+                if (widgetId != -1) {
+                    val current = WidgetPrefs.loadForWidgetId(context, widgetId)
+                    WidgetPrefs.resetTasks(context, current, widgetId)
+                    val pendingResult = goAsync()
+                    updateAppWidget(context, AppWidgetManager.getInstance(context), widgetId) {
+                        pendingResult.finish()
+                    }
+                }
+            }
         }
     }
 
@@ -125,6 +148,9 @@ class CustomWidgetProvider : AppWidgetProvider() {
         private const val ACTION_TICK = "com.widgets.app.ACTION_WIDGET_TICK"
         private const val ACTION_QUICK_CONTROL = "com.widgets.app.ACTION_QUICK_CONTROL"
         private const val EXTRA_CONTROL_ACTION = "extra_control_action"
+        private const val ACTION_TASK_TOGGLE = "com.widgets.app.ACTION_TASK_TOGGLE"
+        private const val ACTION_TASK_RESET = "com.widgets.app.ACTION_TASK_RESET"
+        private const val EXTRA_TASK_INDEX = "extra_task_index"
 
         private val GRID_CELL_IDS = arrayOf(
             intArrayOf(R.id.cell_0_0, R.id.cell_0_1, R.id.cell_0_2, R.id.cell_0_3),
@@ -148,6 +174,8 @@ class CustomWidgetProvider : AppWidgetProvider() {
         }
 
         private fun resolveAction(config: WidgetConfig): String {
+            if (config.isInteractive || config.isChecklist) return "open_interactive"
+
             val explicit = config.quickAction.trim().lowercase()
             if (explicit.isNotBlank()) return explicit
 
@@ -215,23 +243,55 @@ class CustomWidgetProvider : AppWidgetProvider() {
             cellIndex: Int,
             action: String
         ): PendingIntent {
-            val reqCode = appWidgetId * 40 + cellIndex
-            return if (action == "torch" || action == "sound") {
-                val ctrlIntent = Intent(context, CustomWidgetProvider::class.java).apply {
-                    this.action = ACTION_QUICK_CONTROL
-                    putExtra(EXTRA_CONTROL_ACTION, action)
-                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            val reqCode = appWidgetId * 60 + cellIndex
+            return when {
+                action.startsWith("task_toggle:") -> {
+                    val idx = action.substringAfter("task_toggle:").toIntOrNull() ?: 0
+                    val toggleIntent = Intent(context, CustomWidgetProvider::class.java).apply {
+                        this.action = ACTION_TASK_TOGGLE
+                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                        putExtra(EXTRA_TASK_INDEX, idx)
+                    }
+                    PendingIntent.getBroadcast(
+                        context, reqCode + 40, toggleIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
                 }
-                PendingIntent.getBroadcast(
-                    context, reqCode + 20, ctrlIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            } else {
-                val targetIntent = buildRedirectIntent(context, action)
-                PendingIntent.getActivity(
-                    context, reqCode, targetIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
+                action == "task_reset" -> {
+                    val resetIntent = Intent(context, CustomWidgetProvider::class.java).apply {
+                        this.action = ACTION_TASK_RESET
+                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                    }
+                    PendingIntent.getBroadcast(
+                        context, reqCode + 50, resetIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                }
+                action == "open_interactive" -> {
+                    val openIntent = InteractiveWidgetActivity.buildIntent(context, appWidgetId)
+                    PendingIntent.getActivity(
+                        context, reqCode + 30, openIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                }
+                action == "torch" || action == "sound" -> {
+                    val ctrlIntent = Intent(context, CustomWidgetProvider::class.java).apply {
+                        this.action = ACTION_QUICK_CONTROL
+                        putExtra(EXTRA_CONTROL_ACTION, action)
+                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                    }
+                    PendingIntent.getBroadcast(
+                        context, reqCode + 20, ctrlIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                }
+                else -> {
+                    val targetIntent = buildRedirectIntent(context, action)
+                    PendingIntent.getActivity(
+                        context, reqCode, targetIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                }
             }
         }
 
